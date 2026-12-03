@@ -967,9 +967,9 @@ void DeleteOldNodesFromLists(clusterRec* cluster, correlationRec **node, int gen
       MERGE_REFILL();
       cluster->genes[current].last=NULL;
 
-      for (count=0; count<(maxNumber+nodeCounter); count++){
+      for (count=current+1; count<(maxNumber+nodeCounter); count++){
 
-	if (!(cluster->genes[count].joined) && (count!=current)){
+	if (!(cluster->genes[count].joined)){
 
 	  pearsonCorrelation=MERGE_SCORE(count, current, dataMatrix, numExperiments,
 	      eWeights, type, cluster, matrixWidth, 1);

@@ -74,7 +74,20 @@ XCLUSTER_ORACLE_CASES=180 python3 tests/integration.py ./cluster ClusterIntegrat
 
 Three instrumented runs of the pre-optimization scorer showed a median of 5.449 s in cache updates, 0.036 s in merge selection, and 0.009 s in centroid construction and tree joining. Cache updates evaluated 18,834,453 pairs involving newly formed nodes and 11,001,621 pairs for cache refills. Pair timing samples pointed to scoring as the dominant cost within updates. The instrumented build reports exact call counts and samples one in 64 pair calculations. Apple Instruments was unavailable in this environment.
 
-On Apple ARM64 with Apple Clang and `-O3`, three alternating measured runs after warm-up compared the standard builds at `-j 4 -v 1`. Skipping unused mean accumulators in scalar uncentered gene scoring brought the median serial merge time from **5.601 s to 5.137 s** (8.3% lower) and wall time from **6.309 s to 5.849 s** (7.3% lower). The CDT and GTR were byte-identical between builds. The next optimization target is the work spent rescoring pairs during refills.
+On Apple ARM64 with Apple Clang and `-O3`, three alternating measured runs after warm-up compared the standard builds at `-j 4 -v 1`. Skipping unused mean accumulators in scalar uncentered gene scoring brought the median serial merge time from **5.601 s to 5.137 s** (8.3% lower) and wall time from **6.309 s to 5.849 s** (7.3% lower). The CDT and GTR were byte-identical between builds.
+
+A second experiment compared score memoization with restoring the original pair ownership rule during refills. The lower-index endpoint owns each pair during initial scoring and updates. The refill now follows that same rule and scores only live partners with a higher index. Lower-index partners retain responsibility for their pairs. The normal suite includes a case where the owner must recover a previously skipped pair after its best partner merges.
+
+On the same Gasch input, three runs per build rotated the measurement order. Times are medians at `-j 4 -v 1`. All four builds wrote byte-identical CDT and GTR files.
+
+| Refill policy | Scores recalculated during refills | Gene merges (s) | Wall time (s) |
+| --- | ---: | ---: | ---: |
+| Previous two-sided refill | 11,001,621 | 5.185 | 5.882 |
+| 4 MiB score memo | 10,994,033 | 5.186 | 5.936 |
+| 16 MiB score memo | 10,881,265 | 5.458 | 6.200 |
+| Single-owner refill | 4,133,078 | 4.054 | 4.760 |
+
+The memo tables recovered only 0.07% and 1.09% of scores, respectively. XCluster uses the single-owner refill, which needs no additional score storage. This comparison uses `b85d2c7` as the reference build.
 
 ## License
 

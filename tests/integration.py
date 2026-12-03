@@ -158,6 +158,21 @@ class ClusterIntegration(unittest.TestCase):
                             joins = self.assert_tree(f"input.{suffix}", leaves)
                             self.assert_exhaustive_merges(profiles, weights, metric, leaf_prefix, joins)
 
+    def test_refill_recovers_skipped_pair_after_best_partner_merges(self):
+        rows = [[4, 0], [0, None], [0, 20], [10, 0]]
+        for matrix, axis_flags, suffix, prefix in (
+            (rows, [], "gtr", "GENE"),
+            (list(zip(*rows)), ["-g", 0, "-e", 1], "atr", "ARRY"),
+        ):
+            with self.subTest(axis=prefix):
+                path = self.write_pcl(matrix)
+                self.run_cluster("-f", path, "-p", 0, *axis_flags)
+                joins = self.assert_tree(f"input.{suffix}", {f"{prefix}{i}X" for i in range(4)})
+                self.assertEqual(set(joins[0][1:3]), {f"{prefix}1X", f"{prefix}2X"})
+                self.assertEqual(set(joins[1][1:3]), {f"{prefix}0X", f"{prefix}3X"})
+                self.assertEqual(float(joins[1][-1]), -17)
+                self.assert_exhaustive_merges(rows, [1, 1], "euclidean", prefix, joins)
+
     def test_weighted_gene_correlation(self):
         cases = [
             ([1, None, -3, 4, 8], [2, 20, -1, -5, None], [1, 1, 0.5, 3, 1]),
