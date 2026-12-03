@@ -1,6 +1,16 @@
-CC = gcc
-CC_FLAGS = -O3 -Wall -ansi
+CC ?= cc
+CFLAGS ?= -O3 -Wall
+LDLIBS += -lm -pthread
+OBJECTS = latest_cluster.o io.o hierarchy.o correlation.o partition.o
 
-default:
-	$(CC) $(CC_FLAGS) latest_cluster.c -o cluster -lm
+cluster: $(OBJECTS)
+	$(CC) $(LDFLAGS) -o $@ $(OBJECTS) $(LDLIBS)
 
+$(OBJECTS): cluster.h
+
+.PHONY: clean test
+clean:
+	rm -f cluster $(OBJECTS)
+
+test: cluster
+	sh tests/regression.sh ./cluster

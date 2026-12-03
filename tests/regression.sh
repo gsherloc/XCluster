@@ -1,0 +1,37 @@
+#!/bin/sh
+set -eu
+binary=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+fixtures=$(cd "$(dirname "$0")/../fixtures" && pwd)
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+cp "$fixtures/top800CellcycleGenes.pcl" input.pcl
+"$binary" -h >help.txt
+grep -q 'Usage:' help.txt
+reject() {
+    if "$binary" "$@" >stdout.txt 2>stderr.txt; then
+        printf 'Unexpected success: %s\n' "$*" >&2
+        exit 1
+    fi
+    test -s stderr.txt
+}
+reject
+reject -f input.pcl -k 801
+printf 'ID\tNAME\tGWEIGHT\tExp\nEWEIGHT\t\t\t1\t2\nG\t\t1\t2\n' >bad.pcl
+reject -f bad.pcl
+printf 'ID\tNAME\tGWEIGHT\tExp\nEWEIGHT\t\t\t1\nG\t\t1\t2' >single.pcl
+"$binary" -f single.pcl >stdout.txt
+test "$(wc -l <single.cdt)" -eq 2
+"$binary" -f input.pcl >stdout.txt
+cmp "$fixtures/top800CellcycleGenes.cdt" input.cdt
+awk -F '\t' '
+    NR == FNR { node[FNR]=$1 FS $2 FS $3; score[FNR]=$4; count=FNR; next }
+    { delta=$4-score[FNR]; if (NF!=4 || $1 FS $2 FS $3!=node[FNR] ||
+        $4 !~ /^-?[0-9]+\.[0-9]+$/ || delta>0.000002 || delta< -0.000002) exit 1 }
+    END { if (FNR!=count) exit 1 }
+' "$fixtures/top800CellcycleGenes.gtr" input.gtr
+"$binary" -f input.pcl -u centered -e 2 -g 2 >stdout.txt
+test "$(wc -l <centered.atr)" -eq 81
+"$binary" -f input.pcl -u distance -e 1 -p 0 >stdout.txt
+"$binary" -f input.pcl -u kmeans -k 3 -r 0 >stdout.txt
+"$binary" -f input.pcl -u som -s 1 -x 2 -y 2 -r 0 >stdout.txt

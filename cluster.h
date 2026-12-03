@@ -1,3 +1,6 @@
+#ifndef XCLUSTER_H
+#define XCLUSTER_H
+
 /* File : cluster.h : contains all function protypes, structs, #includes, #defines etc. ****************/
 
 /********************************************************************** # includes *********************/
@@ -81,22 +84,21 @@ typedef struct SOM{
 
 /************************************************************** Global Variables ******************************/
 
-int gLogData=0; /* whether to log transform the data */
-int kgCentered=0; /* keeps track of whether to use a centered metric for the genes */
-int keCentered=0; /* keeps track of whether to use a centered metric for the experiment */
-int gShouldClusterGenes=1; /* keeps track of whether to cluster genes */
-int gShouldClusterExperiments=0; /* Keeps track of whether to cluster experiments */
-int gUsePearson=1; /* if they want to use Pearson correlation or Euclidean distance */
-int gRandomize=1; /* if they want to seed the random number generator */
-int gPartition=0; /* the method by which they want to partition the data */
-const char* gPrefix; /* if they want to pass in a unique identifier, as oppposed to using the filename */
-int  gUID=0; /* whether they passed in a unique identifier */
+extern int gLogData;
+extern int kgCentered;
+extern int keCentered;
+extern int gShouldClusterGenes;
+extern int gShouldClusterExperiments;
+extern int gUsePearson;
+extern int gRandomize;
+extern int gPartition;
+extern const char* gPrefix;
+extern int  gUID;
 
 /************************************************************** Function Prototypes ***************************/
 
 /************************************************************** General Functions *****************************/
 
-int     main(int argc, char *argv[]);
 void	MakeFileNames(char *ifile, char **gtrFileName, char **cdtFileName, char **atrFileName);
 char	*GetFilePrefix(char *ifile);
 
@@ -111,7 +113,6 @@ void	InitializeArray(nameRec *names);
 void	ReadOneLine(FILE *istream, float *dataMatrix, int numExperiments, int currLine, nameRec *names, int matrixWidth);
 double	StringToReal(char *s);
 FILE	*OpenInFile(char *ifile);
-int     isdir(char *fname);
 FILE	*OpenOutFile(char *ofile);
 FILE    *OpenForAppend(char *ofile);
 void LogTransformData(float *dataMatrix, int numGenes, int numExperiments, int matrixWidth);
@@ -172,7 +173,6 @@ void 	FreeNodeRecArray(nodeRec *nodeRecArray, int numLines);
 void 	ClusterExperiments(clusterRec *cluster, float *dataMatrix, int numExperiments, float *eWeights, 
 			   nodeRec* arrayRecArray, char *atrFileName, int matrixWidth);
 void 	ChangeExperimentOrder(int *experimentOrder, nodeRec *arrayRecArray, int *index);
-void 	MakeExperimentCorrelations(clusterRec *cluster, float *dataMatrix, int numExperiments);
 void 	FreeExperimentNames(char **experimentNames, int numExperiments);
 
 /**************************************************** Functions for debugging purposes *****************************************/
@@ -244,3 +244,5 @@ void OrganizeKClusters(int *centroidAssignments, int *numInCentroid, int numExpe
 int numGenes, float *dataMatrix, char *ifile, int k, float *eWeights);
 
 void MakeKMeansFileNames(char **fileNames, char *ifile, int k);
+
+#endif
