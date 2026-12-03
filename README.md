@@ -48,6 +48,6 @@ Median seconds on Apple ARM64 and Apple Clang 21.0.0 at `-O3`, with 4,800 rows �
 
 All five modes produced identical outputs on this workload. The combined mode was 6.9× faster for initial pairs and 1.6× faster overall against modern scalar. The serial merge phase dominates the combined run. If optimizing further, measure the merge loop first and consider caching data needed by repeated correlations. Benchmark an independent larger dataset before generalizing these gains.
 
-## Distribution
+## License
 
-The original source notice restricts redistribution and derivative use without express written permission. The local history includes that notice and the supplied fixtures. Confirm permission for both code and fixtures, GitHub ownership and repository visibility before publishing.
+The XCluster source and build and test scripts are available under the [MIT License](LICENSE). The supplied PCL, CDT and GTR fixtures have a separate publication status. Confirm permission to share those files before publishing the repository or any history that includes them.

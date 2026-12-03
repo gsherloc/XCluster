@@ -1,10 +1,7 @@
 /*
  * File : latest_cluster.c
- * This Message must remain attached to this source code at all times.
- * This source code may not be redistributed, nor may any executable
- * based upon this source code.
- * This code is copyrighted.  Software may not be based upon this code
- * without express written permission of the copyright holders.
+ * SPDX-License-Identifier: MIT
+ * See LICENSE for the full license text.
  *
  * Authored by Gavin Sherlock 1999 (sherlock@genome.stanford.edu)
  *
