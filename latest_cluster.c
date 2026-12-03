@@ -21,6 +21,7 @@
 #include "cluster.h"
 #include <errno.h>
 #include <limits.h>
+#include <float.h>
 
 static void PrintHelp(FILE *stream);
 static char *ParseOptions(int argc, char **argv, int *x, int *y);
@@ -183,7 +184,7 @@ char *GetFilePrefix(char *ifile){
   int letter=0;
   int last=0;
   int seen=0;
-  int dirLet=0;
+  int dirLet=-1;
 
   while (ifile[letter]!='\0'){
     if (ifile[letter]=='.'){
@@ -212,7 +213,7 @@ char *GetFilePrefix(char *ifile){
     prefix[letter+1]='\0';
   }else{ /* a UID was passed in */
     prefix=malloc((dirLet+strlen(gPrefix)+3)*sizeof(char));
-    if (dirLet) {
+    if (dirLet>=0) {
       strncpy(prefix, ifile, dirLet+1);
       prefix[dirLet+1]='\0';
       strcat(prefix, gPrefix);
@@ -347,58 +348,34 @@ FILE* OpenForAppend(char *ofile){
  * variables are passed in by address then there is no return argument.
  */
 
-void GetDataSize(FILE *istream, int *numExperiments, int *numLines){
-	
-  int	nextbyte;
-  int	extraChar;
-  
-  printf("Getting size of data...\n");
+static void SkipOptionalLF(FILE *stream){
+  int next=fgetc(stream);
+  if (next!='\n' && next!=EOF) ungetc(next, stream);
+}
 
-  fflush(stdout);
-  
-  while ((nextbyte = fgetc(istream))){ /* get characters from input file */
-    
-    if (nextbyte=='\t'){ /* count tabs to get number of columns */
-      (*numExperiments)++;
-    }
-    
-    /* the next bit looks for the end of line, whether it's PC ('\r\n'), 
-     * Mac ('\r') or UNIX ('\n').  It checks to see if the following character
-     * has to do with the end of line also.  If not, it puts it back in the stream.
-     */
-    
-    if ((nextbyte=='\r') || (nextbyte=='\n')){ /* look for end of line */
-      extraChar=fgetc(istream);
-      if (extraChar!='\n'  && extraChar!=EOF){
-	ungetc(extraChar, istream);
-      }
-      break; /* only reading first line to get number of columns */
-    }
-     
+void GetDataSize(FILE *istream, int *numExperiments, int *numLines){
+  int byte, tabs=0, rows=0, hasBytes=0;
+  while ((byte=fgetc(istream))!=EOF && byte!='\r' && byte!='\n'){
+    if (!byte) Error("NUL byte in PCL input");
+    if (byte=='\t' && ++tabs>INT_MAX/2) Error("Too many columns");
   }
-  
-  (*numExperiments)-=2; /* the first two tabs didn't precede data so decrease the number */
-  
-  while((nextbyte = fgetc(istream)) != EOF){  /* Read char.s until end of file */
-    switch (nextbyte)						/* What char was read? */
-      {
-      case '\r': /* on the Mac or the PC, \r will be the first thing seen to indicate an end of line */
-	(*numLines)++;
-	extraChar=fgetc(istream); /* get rid of extra character if needs be */
-	if (extraChar!='\n'  && extraChar!=EOF){
-	  ungetc(extraChar, istream);
-	}
-	break;
-      case '\n': /* on UNIX \n will be seen as the end of line */
-	(*numLines)++;
-	break;
-      default:
-	break;					
-      } /* end switch */
-  } /* end while */
-  
-  (*numLines)--; /* because there's an extra line in the file */
-  
+  if (byte==EOF || tabs<3) Error("Expected a PCL header with experiment columns");
+  if (byte=='\r') SkipOptionalLF(istream);
+  while ((byte=fgetc(istream))!=EOF){
+    if (!byte) Error("NUL byte in PCL input");
+    if (byte=='\r' || byte=='\n'){
+      if (++rows>=INT_MAX/2) Error("Too many rows");
+      hasBytes=0;
+      if (byte=='\r') SkipOptionalLF(istream);
+    }else{
+      hasBytes=1;
+    }
+  }
+  if (ferror(istream)) Error("Error reading PCL input");
+  rows+=hasBytes;
+  if (rows<2) Error("Expected an EWEIGHT row and at least one gene");
+  *numExperiments=tabs-2;
+  *numLines=rows-1;
 }
 
 /*
@@ -413,6 +390,12 @@ void DoMemoryAllocation(float **eWeights, int numExperiments, char ***experiment
 			clusterRec *cluster, float **dataMatrix, int *matrixWidth, int x, int y){
   
   nameRec *namePtr;
+  size_t rows, width;
+  width=(!gPartition && gShouldClusterExperiments) ? 2*(size_t)numExperiments-1 : (size_t)numExperiments;
+  if (!gPartition) rows=2*(size_t)cluster->numGenes-1;
+  else if (gPartition==1) rows=(size_t)cluster->numGenes+(size_t)x*y+1;
+  else rows=(size_t)cluster->numGenes+x;
+  if (rows>(size_t)INT_MAX/width) Error("Expression matrix is too large");
   
   *eWeights=malloc(numExperiments*sizeof(float));
   if (*eWeights==NULL) Error("Not enough memory available for eWeights");
@@ -458,21 +441,9 @@ void DoMemoryAllocation(float **eWeights, int numExperiments, char ***experiment
    * experiments to be clustered, only if they've asked to.
    */
   
-  if (!gPartition && gShouldClusterExperiments){
-    *dataMatrix=malloc((2*numExperiments-1)*(2*cluster->numGenes-1)*sizeof(float));
-    *matrixWidth=2*numExperiments-1;
-  }else if (!gPartition){ /* no partitioning */
-    *dataMatrix=malloc(numExperiments*(2*cluster->numGenes-1)*sizeof(float));
-    *matrixWidth=numExperiments;
-  }else if (gPartition==1){ /* making SOMs */
-    *dataMatrix=malloc(numExperiments*(cluster->numGenes+(x*y)+1)*sizeof(float)); /* numNodes, + 1 extra for the currently considered gene, as a unit vector */
-    *matrixWidth=numExperiments;
-  }else if (gPartition==2){ /* partitioning by k-means */
-    *dataMatrix=malloc(numExperiments*2*cluster->numGenes*sizeof(float));
-    *matrixWidth=numExperiments;
-  }
-  
-  
+  *matrixWidth=(int)width;
+  *dataMatrix=malloc(rows*width*sizeof(float));
+
   if (*dataMatrix==NULL) Error("No memory available for dataMatrix");
   
 }
@@ -487,8 +458,7 @@ void DoMemoryAllocation(float **eWeights, int numExperiments, char ***experiment
  
 float *ReadInData(FILE *istream, clusterRec *cluster, int numExperiments, float *eWeights, char **experimentNames, float *dataMatrix, int matrixWidth){
   char buffer[1024];
-  char nextbyte;
-  char extraChar;
+  int nextbyte;
   int currCol=0;
   int letter=0;
   int dataCol=0;
@@ -503,7 +473,7 @@ float *ReadInData(FILE *istream, clusterRec *cluster, int numExperiments, float 
    * by switching again, dependent on the lineNumber, 1 or 2
    */
   
-  while ((nextbyte=fgetc(istream))){
+  while ((nextbyte=fgetc(istream))!=EOF){
     if (nextbyte=='\t'){
       buffer[letter]='\0';
       switch (++currCol){ /* depends what column we're looking at as to what we'll do */
@@ -524,7 +494,7 @@ float *ReadInData(FILE *istream, clusterRec *cluster, int numExperiments, float 
 	}else{
 	  Error("Your file does not have a column heading for the second column");
 	}
-	if (cluster->uid == NULL) Error("Not enough memory for name string.");
+	if (cluster->name == NULL) Error("Not enough memory for name string.");
 	strcpy (cluster->name, buffer);
 	letter=0;
 	break;
@@ -553,13 +523,10 @@ float *ReadInData(FILE *istream, clusterRec *cluster, int numExperiments, float 
       }			
       if (experimentNames[dataCol]==NULL) Error("Not enough memory for experiment name %d", dataCol+1);
       strcpy(experimentNames[dataCol], buffer);
-      extraChar=fgetc(istream); /* get rid of extra character if needs be */
-      if (extraChar!='\n'  && extraChar!=EOF){
-	ungetc(extraChar, istream);
-      }
+      if (nextbyte=='\r') SkipOptionalLF(istream);
       break;
     }else{	
-      if (letter>=1024) Error("An experiment name longer than 1024 bytes exists in the file on the first line.");
+      if (letter>=1023) Error("An experiment name longer than 1024 bytes exists in the file on the first line.");
       buffer[letter++]=nextbyte;
     }
   }
@@ -569,7 +536,7 @@ float *ReadInData(FILE *istream, clusterRec *cluster, int numExperiments, float 
   currCol=0;
   
   /* Now read in the eWeights line */
-  while ((nextbyte=fgetc(istream))){
+  while ((nextbyte=fgetc(istream))!=EOF){
     if (nextbyte=='\t'){
       buffer[letter]='\0';
       switch (++currCol){
@@ -580,6 +547,7 @@ float *ReadInData(FILE *istream, clusterRec *cluster, int numExperiments, float 
 	letter=0;
 	break;
       default: /* other columns must be data columns */
+	if (dataCol>=numExperiments) Error("Too many experiment weights");
 	eWeights[dataCol]=StringToReal(buffer);
 	letter=0;
 	dataCol++;
@@ -587,14 +555,12 @@ float *ReadInData(FILE *istream, clusterRec *cluster, int numExperiments, float 
       } /* end switch */
     }else if (nextbyte=='\r' || nextbyte=='\n'){
       	buffer[letter]='\0';
-      	eWeights[dataCol]=StringToReal(buffer);
-      	extraChar=fgetc(istream); /* get rid of extra character if needs be */
-	if (extraChar!='\n'  && extraChar!=EOF){
-	  ungetc(extraChar, istream);
-    	}
+      if (dataCol!=numExperiments-1) Error("Incorrect number of experiment weights");
+      eWeights[dataCol]=StringToReal(buffer);
+      if (nextbyte=='\r') SkipOptionalLF(istream);
       	break;
     }else{	
-      if (letter>=1024) Error("A token longer than 1024 bytes exists in the file on the second line.");
+      if (letter>=1023) Error("A token longer than 1024 bytes exists in the file on the second line.");
       buffer[letter++]=nextbyte;
     }
   }
@@ -637,14 +603,13 @@ void ReadOneLine(FILE *istream, float *dataMatrix, int numExperiments, int currL
   int currCol=0;
   int dataCol=0;
   int tabCount=0; /* if two tabs next to each other, then a null value exists */
-  char nextbyte;
-  char extraChar;
+  int nextbyte;
   int letter=0;
   
   /* initialize gene records */
   
-  while ((nextbyte=fgetc(istream))!=EOF){
-    
+  for (;;){
+    nextbyte=fgetc(istream);
     switch (nextbyte){
     case '\t':
       tabCount++;
@@ -669,7 +634,7 @@ void ReadOneLine(FILE *istream, float *dataMatrix, int numExperiments, int currL
 	  if (names->orf==NULL) Error("Not Enough Memory Available for orfs\n");
 	  strcpy(names->orf, buffer);
 	}else{
-	  /*printf("Missing Name\n");*/
+	  Error("Missing gene identifier on data line %d", currLine+1);
 	}
 	letter=0;
 	break;
@@ -694,12 +659,11 @@ void ReadOneLine(FILE *istream, float *dataMatrix, int numExperiments, int currL
 	break;
       }		
       break;
+    case EOF:
     case '\r':
     case '\n':
-      extraChar=fgetc(istream); /* get rid of extra character if needs be */
-      if (extraChar!='\n'  && extraChar!=EOF){
-	ungetc(extraChar, istream);
-      }
+      if (currCol<3) Error("Missing required gene columns on data line %d", currLine+1);
+      if (nextbyte=='\r') SkipOptionalLF(istream);
       tabCount++;
       if (dataCol>=numExperiments) Error("There are more columns of data than expected on data line %d.  Only %d columns were expected, but %d were found.\n", currLine+1, numExperiments, dataCol+1);
       if(dataCol<numExperiments-1)Error("There are less columns of data than expected on data line %d.  %d columns were expected, but only %d were found.\n", currLine+1, numExperiments, dataCol+1);
@@ -712,7 +676,7 @@ void ReadOneLine(FILE *istream, float *dataMatrix, int numExperiments, int currL
       return;
       break;
     default:
-      if (letter>=1024) Error("A token longer than 1024 bytes exists in the file on line %d", currLine);
+      if (letter>=1023) Error("A token longer than 1024 bytes exists in the file on line %d", currLine);
       buffer[letter++]=nextbyte;
       tabCount=0;
       break;
@@ -742,6 +706,7 @@ double StringToReal(char *s){
   if (sscanf(s, " %lg %c", &result, &dummy) !=1){
     Error("StringToReal called on illegal number %s", s);
   }
+  if (!(result>=-FLT_MAX && result<=FLT_MAX)) Error("Number outside finite float range: %s", s);
   return (result);
   
 }
@@ -855,7 +820,7 @@ void MakeCorrelations(clusterRec *cluster, float *dataMatrix, int numExperiments
   int counter;
   int comparedToCounter;
   float pearsonCorrelation;
-  int numAfterWhichToPrint=400000/cluster->numGenes;
+  int numAfterWhichToPrint=1+400000/cluster->numGenes;
   
   printf("Making correlations\n");
   fflush(stdout);
@@ -983,9 +948,9 @@ void MakeCorrelations(clusterRec *cluster, float *dataMatrix, int numExperiments
        }
        
      } else { /* must be correlating experiments */
-       for(genePtr=&dataMatrix[geneCounter], cmpPtr=&dataMatrix[comparedToCounter];
-	   genePtr<&dataMatrix[numGenes*matrixWidth+geneCounter];
-	   genePtr+=matrixWidth, cmpPtr+=matrixWidth){
+       for(row=0; row<numGenes; row++){
+	 genePtr=&dataMatrix[row*matrixWidth+geneCounter];
+	 cmpPtr=&dataMatrix[row*matrixWidth+comparedToCounter];
 	 
 	 if(*genePtr!=NODATA && *cmpPtr!=NODATA){
 	   diff=(*genePtr)-(*cmpPtr);
@@ -1203,7 +1168,7 @@ void ClusterNodes(clusterRec *cluster, float *dataMatrix, int numExperiments, fl
   FILE *gtrFile;
   float pearsonCorrelation;
   int column;
-  int numAfterWhichToPrint=400000/cluster->numGenes;
+  int numAfterWhichToPrint=1+400000/cluster->numGenes;
   
   printf("Clustering genes\n");
   fflush(stdout);
@@ -2388,7 +2353,7 @@ float *FilterData(float *dataMatrix, clusterRec *cluster, int numExperiments, in
     max=NODATA;
     min=NODATA; /* need to set max and min equal to each other */
     
-    while (dataMatrix[gene*numExperiments+experiment]==NODATA && experiment<numExperiments){ /* find first good data point */
+    while (experiment<numExperiments && dataMatrix[gene*numExperiments+experiment]==NODATA){ /* find first good data point */
       
       experiment++;
       
@@ -2396,7 +2361,7 @@ float *FilterData(float *dataMatrix, clusterRec *cluster, int numExperiments, in
 
     /* assign first good data point (if one exists) to min and max */
 
-    if (dataMatrix[gene*numExperiments+experiment]!=NODATA){
+    if (experiment<numExperiments && dataMatrix[gene*numExperiments+experiment]!=NODATA){
       max=min=dataMatrix[gene*numExperiments+experiment]; /* assign max and min to the first good datapoint for the particular gene */
       seen++;
     }
@@ -3593,7 +3558,7 @@ int  AssignGenesToCentroids(float *dataMatrix, clusterRec *cluster, int numExper
   int change=0;
   int centroid;
   float max;
-  int best=-1;
+  int best;
   float measure;
   
   /* reset the number of genes assigned to each centroid */
@@ -3604,7 +3569,8 @@ int  AssignGenesToCentroids(float *dataMatrix, clusterRec *cluster, int numExper
   
   for (gene=0; gene<cluster->numGenes; gene++){ /* look at each gene */
     
-    max=-1;
+    max=-FLT_MAX;
+    best=0;
     
     for (centroid=cluster->numGenes; centroid<cluster->numGenes+k; centroid++){ /* compare to each centroid */
       
