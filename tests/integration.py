@@ -1,5 +1,7 @@
 import collections
+import itertools
 import math
+import os
 from pathlib import Path
 import random
 import subprocess
@@ -28,6 +30,23 @@ def correlation(left, right, weights, centered):
         * sum(weight * rhs**2 for _, rhs, weight in residuals)
     )
     return sum(weight * lhs * rhs for lhs, rhs, weight in residuals) / norm if norm else -1
+
+
+def pair_score(left, right, weights, metric):
+    if metric != "euclidean":
+        return correlation(left, right, weights, metric == "centered")
+    common = [(lhs, rhs, weight) for lhs, rhs, weight in zip(left, right, weights)
+              if lhs is not None and rhs is not None]
+    total_weight = sum(weight for _, _, weight in common)
+    return -sum(weight * (lhs - rhs)**2 for lhs, rhs, weight in common) / total_weight if total_weight else 0
+
+
+def centroid(vectors):
+    result = []
+    for column in zip(*vectors):
+        present = [value for value in column if value is not None]
+        result.append(sum(present) / len(present) if present else None)
+    return result
 
 
 class ClusterIntegration(unittest.TestCase):
@@ -82,6 +101,62 @@ class ClusterIntegration(unittest.TestCase):
             active.add(parent)
         self.assertEqual(active, {joins[-1][0]})
         return joins
+
+    def assert_exhaustive_merges(self, profiles, weights, metric, leaf_prefix, joins):
+        originals = {f"{leaf_prefix}{index}X": profile for index, profile in enumerate(profiles)}
+        members = {name: [name] for name in originals}
+        active = originals.copy()
+        scores = {
+            frozenset((left, right)): pair_score(active[left], active[right], weights, metric)
+            for left, right in itertools.combinations(active, 2)
+        }
+        for step, (parent, left, right, displayed) in enumerate(joins, 1):
+            actual = scores[frozenset((left, right))]
+            best_pair = max(scores, key=scores.get)
+            best = scores[best_pair]
+            tolerance = 0.00002 * max(1, abs(best), abs(actual))
+            self.assertAlmostEqual(
+                actual, best, delta=tolerance,
+                msg=f"step {step} joined {left}, {right} ({actual:.7g}); "
+                    f"best pair {sorted(best_pair)} ({best:.7g})",
+            )
+            self.assertAlmostEqual(float(displayed), actual + (metric == "euclidean"), delta=tolerance)
+            del active[left], active[right]
+            scores = {pair: score for pair, score in scores.items() if left not in pair and right not in pair}
+            members[parent] = members.pop(left) + members.pop(right)
+            active[parent] = centroid([originals[member] for member in members[parent]])
+            for other in active:
+                if other != parent:
+                    scores[frozenset((parent, other))] = pair_score(
+                        active[parent], active[other], weights, metric,
+                    )
+
+    def test_sparse_cache_against_all_active_pairs(self):
+        for seed in range(int(os.environ.get("XCLUSTER_ORACLE_CASES", "12"))):
+            generator = random.Random(13420 + seed)
+            gene_count, experiment_count = 20 + seed % 30, 16 + seed % 9
+            rows = [[generator.randrange(-25, 26) if generator.randrange(7) else None
+                     for _ in range(experiment_count)] for _ in range(gene_count)]
+            if seed % 3 == 0:
+                rows[-2:] = [rows[0][:], rows[1][:]]
+            gene_weights = [generator.choice((0.5, 1, 1.5, 2)) for _ in rows]
+            experiment_weights = [generator.choice((0.5, 1, 1.5, 2)) for _ in rows[0]]
+            path = self.write_pcl(rows, experiment_weights, gene_weights)
+            for metric, options in (
+                ("uncentered", ["-g", 1, "-e", 1]),
+                ("centered", ["-g", 2, "-e", 2]),
+                ("euclidean", ["-p", 0, "-e", 1]),
+            ):
+                with self.subTest(seed=seed, metric=metric):
+                    self.run_cluster("-f", path, *options)
+                    for profiles, weights, leaf_prefix, suffix in (
+                        (rows, experiment_weights, "GENE", "gtr"),
+                        (list(zip(*rows)), gene_weights, "ARRY", "atr"),
+                    ):
+                        with self.subTest(axis=leaf_prefix):
+                            leaves = {f"{leaf_prefix}{index}X" for index in range(len(profiles))}
+                            joins = self.assert_tree(f"input.{suffix}", leaves)
+                            self.assert_exhaustive_merges(profiles, weights, metric, leaf_prefix, joins)
 
     def test_weighted_gene_correlation(self):
         cases = [

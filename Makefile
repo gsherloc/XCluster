@@ -11,7 +11,10 @@ $(OBJECTS): cluster.h
 
 .PHONY: clean test test-sanitize
 clean:
-	rm -f cluster $(OBJECTS)
+	rm -f cluster cluster-profile $(OBJECTS)
+
+cluster-profile: $(OBJECTS:.o=.c) cluster.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DXCLUSTER_PROFILE_MERGES $(LDFLAGS) -o $@ $(OBJECTS:.o=.c) $(LDLIBS)
 
 test: cluster
 	sh tests/regression.sh ./cluster

@@ -1,6 +1,75 @@
 #include "cluster.h"
 #include <float.h>
 
+#ifdef XCLUSTER_PROFILE_MERGES
+#include <stdint.h>
+
+static struct {
+  double select, join, upkeep, sampledScore, sampledRefill;
+  uint64_t newPairs, refillPairs, refills, scoreSamples, refillSamples;
+} mergeProfile;
+
+static double ProfileTime(void){
+  struct timespec now;
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  return (double)now.tv_sec + (double)now.tv_nsec / 1e9;
+}
+
+static void ProfileMergeEdge(double *stage, double *start){
+  double now=ProfileTime();
+  *stage+=now-*start;
+  *start=now;
+}
+
+static float ProfileCorrelation(int left, int right, float *matrix, int experiments,
+    float *weights, char type, clusterRec *cluster, int width, int refill){
+  uint64_t *calls=refill ? &mergeProfile.refillPairs : &mergeProfile.newPairs;
+  float score;
+  if ((++*calls & 63)!=0)
+    return CalculateCorrelation(left, right, matrix, experiments, weights, type,
+        cluster->numGenes, cluster, width);
+  double start=ProfileTime();
+  score=CalculateCorrelation(left, right, matrix, experiments, weights, type,
+      cluster->numGenes, cluster, width);
+  if (refill){
+    ++mergeProfile.refillSamples;
+    ProfileMergeEdge(&mergeProfile.sampledRefill, &start);
+  }else{
+    ++mergeProfile.scoreSamples;
+    ProfileMergeEdge(&mergeProfile.sampledScore, &start);
+  }
+  return score;
+}
+
+static void PrintMergeProfile(char type){
+  fprintf(stderr,
+      "merge profile %c: select %.6fs, join %.6fs, upkeep %.6fs\n"
+      "merge profile %c: %llu new pairs (%.6fs sampled across %llu), "
+      "%llu refill pairs (%.6fs sampled across %llu), %llu refills\n",
+      type, mergeProfile.select, mergeProfile.join, mergeProfile.upkeep, type,
+      (unsigned long long)mergeProfile.newPairs, mergeProfile.sampledScore,
+      (unsigned long long)mergeProfile.scoreSamples,
+      (unsigned long long)mergeProfile.refillPairs, mergeProfile.sampledRefill,
+      (unsigned long long)mergeProfile.refillSamples, (unsigned long long)mergeProfile.refills);
+  memset(&mergeProfile, 0, sizeof mergeProfile);
+}
+
+#define MERGE_START() double mergeStart=ProfileTime()
+#define MERGE_EDGE(stage) ProfileMergeEdge(&mergeProfile.stage, &mergeStart)
+#define MERGE_REFILL() (++mergeProfile.refills)
+#define MERGE_REPORT(type) PrintMergeProfile(type)
+#define MERGE_SCORE(left, right, matrix, experiments, weights, type, cluster, width, refill) \
+  ProfileCorrelation(left, right, matrix, experiments, weights, type, cluster, width, refill)
+#else
+#define MERGE_START() ((void)0)
+#define MERGE_EDGE(stage) ((void)0)
+#define MERGE_REFILL() ((void)0)
+#define MERGE_REPORT(type) ((void)0)
+#define MERGE_SCORE(left, right, matrix, experiments, weights, type, cluster, width, refill) \
+  CalculateCorrelation(left, right, matrix, experiments, weights, type, \
+      (cluster)->numGenes, cluster, width)
+#endif
+
 /*
  * Function : HierarchicallyCluster
  * Usage : HierarchicallyCluster(ifile, numExperiments, &cluster, dataMatrix, eWeights, numLines, matrixWidth, experimentNames)
@@ -285,7 +354,9 @@ void ClusterNodes(clusterRec *cluster, float *dataMatrix, int numExperiments, fl
       nodeRecArray[nodeCounter-1].dataWeights[column]=0.0;
     }
 
+    MERGE_START();
     FindMaxCorrelation(cluster, &node1, &node2, nodeCounter, cluster->numGenes);
+    MERGE_EDGE(select);
 
     if (!(nodeCounter%numAfterWhichToPrint)){
       printf("%d\n", nodeCounter);
@@ -293,6 +364,7 @@ void ClusterNodes(clusterRec *cluster, float *dataMatrix, int numExperiments, fl
     }
     JoinNodes(node1, node2, numExperiments, dataMatrix, cluster, nodeCounter, nodeRecArray,
 	      eWeights, matrixWidth, cluster->numGenes, 'G', numExperiments);
+    MERGE_EDGE(join);
 
     /* mark the old nodes as joined, and free their associated memory */
 
@@ -318,7 +390,8 @@ void ClusterNodes(clusterRec *cluster, float *dataMatrix, int numExperiments, fl
 
       if (!(cluster->genes[count].joined)){
 
-	pearsonCorrelation=CalculateCorrelation(count, cluster->numGenes+nodeCounter-1, dataMatrix, numExperiments, eWeights, 'G', cluster->numGenes, cluster, matrixWidth);
+	pearsonCorrelation=MERGE_SCORE(count, cluster->numGenes+nodeCounter-1, dataMatrix,
+	    numExperiments, eWeights, 'G', cluster, matrixWidth, 0);
 	CheckToInsert(cluster, count, (cluster->numGenes+nodeCounter-1), pearsonCorrelation);
 
 	if (cluster->genes[count].last->ORFnumber==node1 && cluster->genes[count].first->ORFnumber!=node1){
@@ -338,7 +411,9 @@ void ClusterNodes(clusterRec *cluster, float *dataMatrix, int numExperiments, fl
       }
     }
 
+    MERGE_EDGE(upkeep);
   }
+  MERGE_REPORT('G');
 
   free(nodeRecArray[nodeCounter-2].summedData);
   free(nodeRecArray[nodeCounter-2].dataWeights);
@@ -889,13 +964,15 @@ void DeleteOldNodesFromLists(clusterRec* cluster, correlationRec **node, int gen
 
     if(--(*numCorrelations)==0){ /* if we've run out of correlations for a gene */
 
+      MERGE_REFILL();
       cluster->genes[current].last=NULL;
 
       for (count=0; count<(maxNumber+nodeCounter); count++){
 
 	if (!(cluster->genes[count].joined) && (count!=current)){
 
-	  pearsonCorrelation=CalculateCorrelation(count, current, dataMatrix, numExperiments, eWeights, type, cluster->numGenes, cluster, matrixWidth);
+	  pearsonCorrelation=MERGE_SCORE(count, current, dataMatrix, numExperiments,
+	      eWeights, type, cluster, matrixWidth, 1);
 
 	  CheckToInsert(cluster, current, count, pearsonCorrelation);
 
@@ -967,12 +1044,15 @@ void ClusterExperiments(clusterRec *cluster, float *dataMatrix, int numExperimen
       arrayRecArray[nodeCounter-1].dataWeights[row]=0.0;
     }
 
+    MERGE_START();
     FindMaxCorrelation(cluster, &node1, &node2, nodeCounter, numExperiments);
+    MERGE_EDGE(select);
 
     if (!(nodeCounter%10)) printf("%d\n", nodeCounter);
 
     JoinNodes(node1, node2, numExperiments, dataMatrix, cluster, nodeCounter, arrayRecArray,
 	      eWeights, matrixWidth, numExperiments, 'E', cluster->numGenes);
+    MERGE_EDGE(join);
 
     /* mark the old nodes as joined, and free their associated memory */
 
@@ -997,7 +1077,8 @@ void ClusterExperiments(clusterRec *cluster, float *dataMatrix, int numExperimen
 
       if (!(cluster->genes[count].joined)){
 
-	pearsonCorrelation=CalculateCorrelation(count, numExperiments+nodeCounter-1, dataMatrix, numExperiments, eWeights, 'E', cluster->numGenes, cluster, matrixWidth);
+	pearsonCorrelation=MERGE_SCORE(count, numExperiments+nodeCounter-1, dataMatrix,
+	    numExperiments, eWeights, 'E', cluster, matrixWidth, 0);
 	CheckToInsert(cluster, count, (numExperiments+nodeCounter-1), pearsonCorrelation);
 
 	if (cluster->genes[count].last->ORFnumber==node1 && cluster->genes[count].first->ORFnumber!=node1){
@@ -1018,7 +1099,9 @@ void ClusterExperiments(clusterRec *cluster, float *dataMatrix, int numExperimen
     }
 
 
+    MERGE_EDGE(upkeep);
   }
+  MERGE_REPORT('E');
 
   free(arrayRecArray[nodeCounter-2].summedData);
   free(arrayRecArray[nodeCounter-2].dataWeights);
