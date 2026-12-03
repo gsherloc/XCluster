@@ -202,6 +202,7 @@ float *FilterData(float *dataMatrix, clusterRec *cluster, int numExperiments, in
   prefix=GetFilePrefix(ifile);
 
   filteredName=malloc((strlen(prefix)+4)*sizeof(char));
+  if (!filteredName) Error("Not enough memory for filtered filename");
 
   strcpy(filteredName, prefix);
 
@@ -255,7 +256,7 @@ float *FilterData(float *dataMatrix, clusterRec *cluster, int numExperiments, in
   fclose(filteredFile);
   free(prefix);
   free(filteredName);
-  FreeCluster(cluster);
+  FreeGeneRecords(cluster->genes, numGenes);
   cluster->genes=filteredNameRecs;
   cluster->numGenes=numGoodGenes;
   free(dataMatrix);
@@ -1473,11 +1474,13 @@ void OrganizeKClusters(int *centroidAssignments, int *numInCentroid, int numExpe
   char *cdtFileName;
   char *gtrFileName;
   char *atrFileName;
+  int savedUID=gUID;
 
   fileNames = malloc(k*sizeof(char*));
   if (fileNames==NULL) Error("Not enough memory for filenames");
 
   MakeKMeansFileNames(fileNames, ifile, k);
+  gUID=0;
 
   for (centroid=0; centroid<k; centroid++){
 
@@ -1531,6 +1534,7 @@ void OrganizeKClusters(int *centroidAssignments, int *numInCentroid, int numExpe
     free(fileNames[centroid]);
   }
   free(fileNames);
+  gUID=savedUID;
 
 }
 

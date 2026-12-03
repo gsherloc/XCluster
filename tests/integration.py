@@ -1,0 +1,232 @@
+import collections
+import math
+from pathlib import Path
+import random
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+BINARY = Path(sys.argv.pop(1)).resolve()
+
+
+def correlation(left, right, weights, centered):
+    common = [
+        (lhs, rhs, weight)
+        for lhs, rhs, weight in zip(left, right, weights)
+        if lhs is not None and rhs is not None and weight
+    ]
+    if not common:
+        return 0
+    total_weight = sum(weight for _, _, weight in common)
+    left_mean = sum(lhs * weight for lhs, _, weight in common) / total_weight if centered else 0
+    right_mean = sum(rhs * weight for _, rhs, weight in common) / total_weight if centered else 0
+    residuals = [(lhs - left_mean, rhs - right_mean, weight) for lhs, rhs, weight in common]
+    norm = math.sqrt(
+        sum(weight * lhs**2 for lhs, _, weight in residuals)
+        * sum(weight * rhs**2 for _, rhs, weight in residuals)
+    )
+    return sum(weight * lhs * rhs for lhs, rhs, weight in residuals) / norm if norm else -1
+
+
+class ClusterIntegration(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.directory = Path(scratch.name)
+
+    def run_cluster(self, *args, success=True):
+        result = subprocess.run(
+            [str(BINARY), *map(str, args)], cwd=self.directory,
+            capture_output=True, text=True, timeout=30,
+        )
+        if success:
+            self.assertEqual(result.returncode, 0, (args, result.stdout, result.stderr))
+        else:
+            self.assertEqual(result.returncode, 1, (args, result.stdout, result.stderr))
+            self.assertTrue(result.stderr or "Usage:" in result.stdout)
+        return result
+
+    def write_pcl(self, rows, experiment_weights=None, gene_weights=None, *,
+                  path="input.pcl", newline="\n", final_newline=True):
+        columns = len(rows[0])
+        weights = experiment_weights if experiment_weights is not None else [1] * columns
+        gene_weights = gene_weights if gene_weights is not None else [1] * len(rows)
+        lines = [
+            ["ID", "Name", "GWEIGHT", *[f"E{column}" for column in range(columns)]],
+            ["EWEIGHT", "", "", *weights],
+        ]
+        for index, row in enumerate(rows):
+            lines.append([f"G{index}", "", gene_weights[index], *row])
+        data = newline.join("\t".join("" if item is None else str(item) for item in row) for row in lines)
+        target = self.directory / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((data + (newline if final_newline else "")).encode())
+        return path
+
+    def read_table(self, name):
+        return [line.split("\t") for line in (self.directory / name).read_text().splitlines()]
+
+    def assert_tree(self, filename, leaves):
+        joins = self.read_table(filename)
+        self.assertEqual(len(joins), len(leaves) - 1)
+        active = set(leaves)
+        for number, (parent, left, right, score) in enumerate(joins, 1):
+            self.assertEqual(parent, f"NODE{number}X")
+            self.assertIn(left, active)
+            active.remove(left)
+            self.assertIn(right, active)
+            active.remove(right)
+            self.assertTrue(math.isfinite(float(score)))
+            active.add(parent)
+        self.assertEqual(active, {joins[-1][0]})
+        return joins
+
+    def test_weighted_gene_correlation(self):
+        cases = [
+            ([1, None, -3, 4, 8], [2, 20, -1, -5, None], [1, 1, 0.5, 3, 1]),
+            ([3, 3, 3], [1, 2, 3], [1, 1, 1]),
+            ([None, 1], [2, None], [1, 1]),
+            ([1, 2, 3], [5, 1, 2], [1, 0, 2]),
+        ]
+        for left, right, weights in cases:
+            for centered in (False, True):
+                with self.subTest(left=left, right=right, weights=weights, centered=centered):
+                    path = self.write_pcl([left, right], weights)
+                    self.run_cluster("-f", path, "-g", 2 if centered else 1)
+                    joins = self.assert_tree("input.gtr", {"GENE0X", "GENE1X"})
+                    self.assertAlmostEqual(
+                        float(joins[0][-1]), correlation(left, right, weights, centered), delta=0.000002,
+                    )
+
+    def test_weighted_experiment_correlation(self):
+        rows = [[1, 2], [None, 20], [-3, -1], [4, -5], [8, None]]
+        weights = [1, 1, 0.5, 3, 1]
+        path = self.write_pcl(rows, gene_weights=weights)
+        left, right = zip(*rows)
+        for centered in (False, True):
+            with self.subTest(centered=centered):
+                self.run_cluster("-f", path, "-g", 0, "-e", 2 if centered else 1)
+                joins = self.assert_tree("input.atr", {"ARRY0X", "ARRY1X"})
+                self.assertAlmostEqual(
+                    float(joins[0][-1]), correlation(left, right, weights, centered), delta=0.000002,
+                )
+        self.assertFalse((self.directory / "input.gtr").exists())
+
+    def test_euclidean_merge_and_score_normalization(self):
+        path = self.write_pcl([[1], [2], [5]])
+        self.run_cluster("-f", path, "-p", 0)
+        first, last = self.assert_tree("input.gtr", {"GENE0X", "GENE1X", "GENE2X"})
+        self.assertEqual(set(first[1:3]), {"GENE0X", "GENE1X"})
+        self.assertEqual(set(last[1:3]), {"NODE1X", "GENE2X"})
+        self.assertAlmostEqual(float(first[-1]), 1, delta=0.000002)
+        self.assertAlmostEqual(float(last[-1]), 2 / (5 - (1 + 2) / 2) - 1, delta=0.000002)
+
+    def test_line_endings_missing_values_and_log_transform(self):
+        rows = [[1, None, 4], [None, 8, None]]
+        expected = [
+            ["GID", "ID", "Name", "GWEIGHT", "E0", "E1", "E2"],
+            ["GENE0X", "G0", "", "1", "0.00", "", "2.00"],
+            ["GENE1X", "G1", "", "1", "", "3.00", ""],
+        ]
+        for newline in ("\n", "\r\n", "\r"):
+            for final_newline in (True, False):
+                with self.subTest(newline=newline, final_newline=final_newline):
+                    path = self.write_pcl(rows, path="data.v1/source", newline=newline,
+                                          final_newline=final_newline)
+                    self.run_cluster("-f", path, "-l", 1, "-g", 0)
+                    self.assertEqual(self.read_table("data.v1/source.cdt"), expected)
+                    self.assertFalse((self.directory / "data.v1/source.gtr").exists())
+        path = self.write_pcl([[0, 2]])
+        self.run_cluster("-f", path, "-l", 1, success=False)
+
+    def test_seeded_matrix_preserves_every_leaf_and_cell(self):
+        generator = random.Random(60125)
+        rows = [[generator.randrange(-20, 21) if generator.randrange(8) else None
+                 for column in range(17)] for gene in range(150)]
+        path = self.write_pcl(rows)
+        for options in ([], ["-g", 2, "-e", 2], ["-p", 0, "-e", 1]):
+            with self.subTest(options=options):
+                self.run_cluster("-f", path, "-u", "serial", *options)
+                outputs = ["gtr", "cdt"] + (["atr"] if options else [])
+                self.assert_tree("serial.gtr", {f"GENE{index}X" for index in range(len(rows))})
+                table = self.read_table("serial.cdt")
+                header, *records = table
+                order = [int(label[1:]) for label in header[4:]]
+                self.assertCountEqual(order, range(17))
+                if options:
+                    self.assert_tree("serial.atr", {f"ARRY{index}X" for index in range(17)})
+                    self.assertEqual(records.pop(0), ["AID", "", "", "", *[f"ARRY{i}X" for i in order]])
+                self.assertCountEqual([row[1] for row in records], [f"G{i}" for i in range(len(rows))])
+                for gene_id, label, description, weight, *cells in records:
+                    index = int(label[1:])
+                    self.assertEqual((gene_id, description, weight), (f"GENE{index}X", "", "1"))
+                    self.assertEqual(cells, [
+                        "" if rows[index][column] is None else f"{rows[index][column]:.2f}"
+                        for column in order
+                    ])
+                for workers, simd in [(2, 0), (4, 1), (1, 1)]:
+                    self.run_cluster("-f", path, "-u", "compare", "-j", workers, "-v", simd, *options)
+                    for suffix in outputs:
+                        self.assertEqual(
+                            (self.directory / f"compare.{suffix}").read_bytes(),
+                            (self.directory / f"serial.{suffix}").read_bytes(),
+                        )
+
+    def test_partition_membership(self):
+        rows = [[1, 4, 8], [2, 5, 1], [4, 1, 2], [8, 1, 5], [2, 8, 1], [None] * 3]
+        path = self.write_pcl(rows)
+        for stem, pattern, options, count in (
+            ("kmeans", "kmeans_3_k*.cdt", ["-k", 3], 6),
+            ("som", "som_2_2_som*.cdt", ["-s", 1, "-x", 2, "-y", 2], 5),
+        ):
+            with self.subTest(mode=stem):
+                self.run_cluster("-f", path, "-u", stem, "-r", 0, *options)
+                partitions = list(self.directory.glob(pattern))
+                self.assertEqual(len(partitions), 3 if stem == "kmeans" else 4)
+                members = collections.Counter()
+                for partition in partitions:
+                    members.update(row[1] for row in self.read_table(partition.name)[1:])
+                self.assertEqual(members, collections.Counter(f"G{i}" for i in range(count)))
+
+    def test_parallel_ties_preserve_serial_tree(self):
+        profiles = [[1, 3, 5, None], [5, 3, 1, 2], [3, None, 2, 1]]
+        rows = [profiles[index % len(profiles)] for index in range(185)]
+        path = self.write_pcl(rows)
+        self.run_cluster("-f", path)
+        self.assert_tree("input.gtr", {f"GENE{index}X" for index in range(len(rows))})
+        for workers in (2, 4, 64):
+            with self.subTest(workers=workers):
+                self.run_cluster("-f", path, "-u", "tied", "-j", workers, "-v", 1)
+                for suffix in ("gtr", "cdt"):
+                    self.assertEqual(
+                        (self.directory / f"tied.{suffix}").read_bytes(),
+                        (self.directory / f"input.{suffix}").read_bytes(),
+                    )
+
+    def test_invalid_arguments_and_input(self):
+        self.assertIn("Usage:", self.run_cluster("--help").stdout)
+        path = self.write_pcl([[1, 2]])
+        for options in (["-g", 3], ["-j", 0], ["-j", 65], ["-v", 2], ["-x", "1.5"],
+                        ["-k", 2], ["-s", 1, "-k", 1], ["-s", 1, "-x", 2147483647, "-y", 2],
+                        ["-u", "../escape"], ["-z", 1], ["-g"]):
+            with self.subTest(options=options):
+                self.run_cluster("-f", path, *options, success=False)
+        header = b"ID\tName\tGWEIGHT\tE0\tE1\n"
+        weights = b"EWEIGHT\t\t\t1\t1\n"
+        for malformed in (b"", header, header + weights, header + weights + b"\t\t1\t2\t3\n",
+                          header + weights + b"G\t\t1\t2\n", header + weights + b"G\t\t1\t2\t3\t4\n",
+                          header + weights + b"G\t\t1\tNaN\t3\n",
+                          header + weights + b"G\t\t1\t1e999\t3\n",
+                          header + weights + b"G\t\t1\t\0\t3\n",
+                          header + weights + b"G" * 1024 + b"\t\t1\t2\t3\n",
+                          header + b"EWEIGHT\t\t\t1\nG\t\t1\t2\t3\n"):
+            with self.subTest(malformed=malformed[:60]):
+                (self.directory / path).write_bytes(malformed)
+                self.run_cluster("-f", path, success=False)
+        self.assertFalse(list(self.directory.glob("*.cdt")))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -130,6 +130,7 @@ void    HierarchicallyCluster(char *ifile, int numExperiments, clusterRec *clust
 			      int numLines, int matrixWidth, char **experimentNames);
 
 void	FreeCluster(clusterRec *cluster);
+void	FreeGeneRecords(nameRec *genes, int count);
 void	MakeCorrelations(clusterRec *cluster, float *dataMatrix, int numExperiments, float *eWeights,
 			 int total, char type, int matrixWidth);
 float	CalculateCorrelation(int geneCounter, int comparedToCounter, float *dataMatrix, int numExperiments,

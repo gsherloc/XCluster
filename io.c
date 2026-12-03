@@ -542,14 +542,18 @@ double StringToReal(char *s){
  * including all ORF and genes names.
  */
 
-void FreeCluster(clusterRec *cluster){
+void FreeGeneRecords(nameRec *genes, int count){
   int counter;
 
-  for (counter=0; counter<cluster->numGenes; counter++){
-    if (cluster->genes[counter].orf!=NULL) free(cluster->genes[counter].orf);
-    if (cluster->genes[counter].name!=NULL) free(cluster->genes[counter].name);
+  for (counter=0; counter<count; counter++){
+    free(genes[counter].orf);
+    free(genes[counter].name);
   }
-  free (cluster->genes);
+  free(genes);
+}
+
+void FreeCluster(clusterRec *cluster){
+  FreeGeneRecords(cluster->genes, cluster->numGenes);
   free (cluster->uid);
   free (cluster->name);
 }
