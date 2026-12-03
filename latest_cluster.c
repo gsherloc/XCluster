@@ -36,6 +36,7 @@ int gRandomize=1; /* if they want to seed the random number generator */
 int gPartition=0; /* the method by which they want to partition the data */
 const char* gPrefix; /* if they want to pass in a unique identifier, as oppposed to using the filename */
 int  gUID=0; /* whether they passed in a unique identifier */
+int gThreads=1;
 
 int main(int argc, char *argv[]){
   
@@ -121,7 +122,8 @@ static void PrintHelp(FILE *stream){
     "  -y N     SOM height (default 1)\n"
     "  -k N     Partition into N k-means clusters\n"
     "  -r 0|1   Seed partitioning from the clock (default 1)\n"
-    "  -u STEM  Name outputs STEM in the input directory\n",
+    "  -u STEM  Name outputs STEM in the input directory\n"
+    "  -j N     Initial pairwise correlation workers (1-64, default 1)\n",
     stream);
 }
 
@@ -161,6 +163,7 @@ static char *ParseOptions(int argc, char **argv, int *x, int *y){
     case 'p': gUsePearson=OptionNumber(option, value, 0, 1); break;
     case 'l': gLogData=OptionNumber(option, value, 0, 1); break;
     case 'r': gRandomize=OptionNumber(option, value, 0, 1); break;
+    case 'j': gThreads=OptionNumber(option, value, 1, 64); break;
     case 's': som=OptionNumber(option, value, 0, 1); break;
     case 'x': *x=OptionNumber(option, value, 1, INT_MAX); break;
     case 'y': *y=OptionNumber(option, value, 1, INT_MAX); break;

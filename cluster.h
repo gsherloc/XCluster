@@ -94,6 +94,7 @@ extern int gRandomize;
 extern int gPartition;
 extern const char* gPrefix;
 extern int  gUID;
+extern int gThreads;
 
 /************************************************************** Function Prototypes ***************************/
 

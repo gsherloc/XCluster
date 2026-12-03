@@ -84,62 +84,7 @@ void HierarchicallyCluster(char *ifile, int numExperiments, clusterRec *cluster,
 }
 
 
-/*
- * Function: MakeCorrelations
- * Usage: MakeCorrelations(&cluster, dataMatrix, numExperiments, eWeights, numGenes, 'G')
- * 	  MakeCorrelations(&cluster, dataMatrix, numExperiments, eWeights, numExperiments, 'E')
- * --------------------------------------------------
- * This function generates the correlation coefficients
- * by comparing each profile to every other profile.
- * It cuts the work in half by not comparing A vs B, and
- * B vs A, which should be identical.  It will save up to MAXBESTCORRELATIONS
- * of the top correlations.  This allows correlation scores to
- * be freed once the node has been joined.  The scores must be in
- * sorted order. There are pointers to both the top and bottom scores,
- * so that it can rapidly be decided whether a correlation is the highest,
- * or whether a newly calculated correlation should be included.
- * By passing in different "total", and "type", the function can be made to
- * calculate correlations for experiments, or genes.
- */
 
-void MakeCorrelations(clusterRec *cluster, float *dataMatrix, int numExperiments, float *eWeights, int total, char type, int matrixWidth){
-
-  int counter;
-  int comparedToCounter;
-  float pearsonCorrelation;
-  int numAfterWhichToPrint=1+400000/cluster->numGenes;
-
-  printf("Making correlations\n");
-  fflush(stdout);
-
-  for (counter=0; counter<total-1; counter++){
-
-    for (comparedToCounter=counter+1; comparedToCounter<total; comparedToCounter++){
-
-      pearsonCorrelation=CalculateCorrelation(counter, comparedToCounter, dataMatrix, numExperiments, eWeights, type, cluster->numGenes, cluster, matrixWidth);
-
-      /* Once we have the correlation coefficient we have to check
-       * if it's greater than the last value in the linked list
-       * for BOTH the geneCounter gene, and the comparedToCounter
-       * gene.  This way every linked list will contain its top
-       * five most similar correlations.  If you only checked the
-       * geneCounter gene, then it is possible (it does happen, I
-       *  checked) that you would not be storing the top correlations
-       * for some genes anywhere.
-       */
-
-      CheckToInsert(cluster, counter, comparedToCounter, pearsonCorrelation);
-
-    }
-
-    if (!(counter%numAfterWhichToPrint)){
-      printf ("%d\n", counter);
-      fflush(stdout);
-    }
-  }
-  printf("Done Making Correlations\n");
-  fflush(stdout);
-}
 
 /*
  * Function: CheckToInsert

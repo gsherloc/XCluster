@@ -30,6 +30,9 @@ awk -F '\t' '
         $4 !~ /^-?[0-9]+\.[0-9]+$/ || delta>0.000002 || delta< -0.000002) exit 1 }
     END { if (FNR!=count) exit 1 }
 ' "$fixtures/top800CellcycleGenes.gtr" input.gtr
+"$binary" -f input.pcl -u threaded -j 4 >stdout.txt
+cmp input.cdt threaded.cdt
+cmp input.gtr threaded.gtr
 "$binary" -f input.pcl -u centered -e 2 -g 2 >stdout.txt
 test "$(wc -l <centered.atr)" -eq 81
 "$binary" -f input.pcl -u distance -e 1 -p 0 >stdout.txt
