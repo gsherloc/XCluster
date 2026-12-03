@@ -1,4 +1,5 @@
 #include "cluster.h"
+#include <float.h>
 
 #if defined(__aarch64__) && defined(__ARM_NEON)
 #include <arm_neon.h>
@@ -19,6 +20,52 @@ static float FinishPearson(float sum1, float sum2, float sum11, float sum22,
     if (norm>0) return sum12/norm;
   }
   return -1;
+}
+
+static float EuclideanScore(int left, int right, const float *matrix, int experiments,
+                            const float *weights, char type, const clusterRec *cluster, int width){
+  double sum=0, totalWeight=0;
+  int geneMode=type=='G';
+  const float *lhs=matrix+(geneMode ? left*width : left);
+  const float *rhs=matrix+(geneMode ? right*width : right);
+  int index, length=geneMode ? experiments : cluster->numGenes;
+  int stride=geneMode ? 1 : width;
+  for (index=0; index<length; ++index){
+    float first=lhs[index*stride], second=rhs[index*stride];
+    if (first!=NODATA && second!=NODATA){
+      double weight=geneMode ? weights[index] : cluster->genes[index].rowWeight;
+      double difference=(double)first-second;
+      sum+=weight*difference*difference;
+      totalWeight+=weight;
+    }
+  }
+  if (!totalWeight) return 0;
+  return (float)-fmin(sum/totalWeight, FLT_MAX);
+}
+
+float *CalculateDensityWeights(clusterRec *cluster, float *matrix, int experiments,
+    float *weights, int width, char type, double cutoff, double exponent){
+  int total=type=='G' ? cluster->numGenes : experiments;
+  double *density=calloc(total, sizeof *density);
+  float *result=malloc(total*sizeof *result);
+  int left, right;
+  if (!density || !result) Error("Could not allocate density weights");
+  for (left=0; left<total; ++left){
+    density[left]+=1;
+    for (right=0; right<left; ++right){
+      float score=CalculateCorrelation(left, right, matrix, experiments, weights,
+          type, cluster->numGenes, cluster, width);
+      double distance=gUsePearson ? fmax(0, 1.0-score) : -score;
+      if (distance<cutoff){
+        double contribution=pow(1-distance/cutoff, exponent);
+        density[left]+=contribution;
+        density[right]+=contribution;
+      }
+    }
+  }
+  for (left=0; left<total; ++left) result[left]=(float)(1/density[left]);
+  free(density);
+  return result;
 }
 
 int ScoreFourGenes(const float *left, const float *right, int columns, int stride,
@@ -79,16 +126,18 @@ int ScoreFourGenes(const float *left, const float *right, int columns, int strid
  */
 
  float CalculateCorrelation(int geneCounter, int comparedToCounter, float *dataMatrix, int numExperiments, float *eWeights, char type, int numGenes, clusterRec *cluster, int matrixWidth){
-   float Sum1, Sum2, Sum11, Sum22, Sum12, Count, Corr, diff;
+   float Sum1, Sum2, Sum11, Sum22, Sum12, Count;
    float *genePtr, *cmpPtr, *colPtr;
    int row;
    register float colWeight;
    register float geneVal;
    register float cmpVal;
    Sum1 = Sum2 = Sum11 = Sum22 = Sum12 = Count = 0;
-   Corr=-1.0;
+   if (!gUsePearson){
+     return EuclideanScore(geneCounter, comparedToCounter, dataMatrix, numExperiments,
+                           eWeights, type, cluster, matrixWidth);
+   }
 
-   if(gUsePearson){
      if (type=='G'){ /* if we're correlating genes */
        for(genePtr=&dataMatrix[geneCounter*matrixWidth], cmpPtr=&dataMatrix[comparedToCounter*matrixWidth], colPtr=eWeights;
 	   genePtr<&dataMatrix[geneCounter*matrixWidth+numExperiments];
@@ -125,39 +174,4 @@ int ScoreFourGenes(const float *left, const float *right, int columns, int strid
 
      return FinishPearson(Sum1, Sum2, Sum11, Sum22, Sum12, Count,
                           type=='G' ? kgCentered : keCentered);
-   }else{ /* using Euclidean distance */
-     if (type=='G'){ /* if we're correlating genes */
-       for(genePtr=&dataMatrix[geneCounter*matrixWidth], cmpPtr=&dataMatrix[comparedToCounter*matrixWidth];
-	   genePtr<&dataMatrix[geneCounter*matrixWidth+numExperiments];
-	   genePtr++, cmpPtr++){
-
-	 if(*genePtr!=NODATA && *cmpPtr!=NODATA){
-	   diff=(*genePtr)-(*cmpPtr);
-	   Sum1 += diff * diff;
-	   Count++;
-	 }
-       }
-
-     } else { /* must be correlating experiments */
-       for(row=0; row<numGenes; row++){
-	 genePtr=&dataMatrix[row*matrixWidth+geneCounter];
-	 cmpPtr=&dataMatrix[row*matrixWidth+comparedToCounter];
-
-	 if(*genePtr!=NODATA && *cmpPtr!=NODATA){
-	   diff=(*genePtr)-(*cmpPtr);
-	   Sum1 += diff * diff;
-	   Count++;
-	 }
-       }
-     }
-
-     if (Sum1>0 && Count >0){
-       Corr=1/(sqrt(Sum1)/Count);
-     }else{
-       Corr=0;
-     }
-   }
-
-   return (Corr);
-
  }

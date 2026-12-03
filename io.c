@@ -371,6 +371,7 @@ float *ReadInData(FILE *istream, clusterRec *cluster, int numExperiments, float 
       default: /* other columns must be data columns */
 	if (dataCol>=numExperiments) Error("Too many experiment weights");
 	eWeights[dataCol]=StringToReal(buffer);
+	if (eWeights[dataCol]<0) Error("Experiment weights must be nonnegative");
 	letter=0;
 	dataCol++;
 	break;
@@ -379,6 +380,7 @@ float *ReadInData(FILE *istream, clusterRec *cluster, int numExperiments, float 
         buffer[letter]='\0';
       if (dataCol!=numExperiments-1) Error("Incorrect number of experiment weights");
       eWeights[dataCol]=StringToReal(buffer);
+      if (eWeights[dataCol]<0) Error("Experiment weights must be nonnegative");
       if (nextbyte=='\r') SkipOptionalLF(istream);
         break;
     }else{
@@ -473,6 +475,7 @@ void ReadOneLine(FILE *istream, float *dataMatrix, int numExperiments, int currL
 			break;
       case 2: /* Third column is the row weight */
 	names->rowWeight=(float)(StringToReal(buffer));
+	if (names->rowWeight<0) Error("Gene weights must be nonnegative");
 	letter=0;
 	break;
       default: /* other columns must be data columns */

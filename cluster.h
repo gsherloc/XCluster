@@ -138,6 +138,8 @@ float	CalculateCorrelation(int geneCounter, int comparedToCounter, float *dataMa
 void	CheckToInsert(clusterRec *cluster, int geneCounter, int comparedToCounter, float pearsonCorrelation);
 int ScoreFourGenes(const float *left, const float *right, int columns, int stride,
                    const float *weights, float scores[4]);
+float *CalculateDensityWeights(clusterRec *cluster, float *matrix, int experiments,
+    float *weights, int width, char type, double cutoff, double exponent);
 void	InsertSorted(correlationRec **list, correlationRec *newOne);
 correlationRec *SwitchLast(correlationRec **list, correlationRec* newOne);
 correlationRec	*DeleteLast(correlationRec **list);
@@ -148,10 +150,6 @@ void 	FindMaxCorrelation(clusterRec *cluster, int *node1, int *node2, int nodeCo
 void	JoinNodes(int node1, int node2, int numExperiments, float *dataMatrix, clusterRec *cluster, 
 		  int nodeCounter, nodeRec *nodeRecArray, float *eWeights, 
 		  int matrixWidth, int maxNumber, char type, int numDataPoints);
-void	DoNode(float *eWeights, clusterRec * cluster, int node, float *dataMatrix, nodeRec *nodeRecArray, int nodeCounter, 
-	       int matrixWidth, int maxNumber, int numDataPoints, char type);
-void	AddInSingleData(float *eWeights, clusterRec *cluster, int node, float *dataMatrix, nodeRec *nodeRecArray, int nodeCounter, int matrixWidth, 
-			int numDataPoints, char type);
 void	AddInNodeData(int node, nodeRec *nodeRecArray, int nodeCounter, int numGenes, int numDataPoints);
 void	HookUp(int node, char side, nodeRec *nodeRecArray, int nodeCounter, int maxNumber);
 void 	ReverseIfNecessary(nodeRec *node, int number, float *dataMatrix, int numExperiments, float *eWeights, 

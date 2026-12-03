@@ -1,4 +1,5 @@
 #include "cluster.h"
+#include <float.h>
 
 /*
  * Function : HierarchicallyCluster
@@ -367,7 +368,7 @@ void ClusterNodes(clusterRec *cluster, float *dataMatrix, int numExperiments, fl
 void FindMaxCorrelation(clusterRec *cluster, int *node1, int *node2, int nodeCounter, int maxNumber){
 
   int count;
-  double max=-2;
+  double max=-DBL_MAX;
 
   for (count=0; count<maxNumber+nodeCounter-2; count++){
 
@@ -404,6 +405,9 @@ void FindMaxCorrelation(clusterRec *cluster, int *node1, int *node2, int nodeCou
  * switching every left and right pointer in each nodeRec.
  */
 
+static void DoNode(int node, float *dataMatrix, nodeRec *nodeRecArray, int nodeCounter,
+    int matrixWidth, int maxNumber, int numDataPoints, char type);
+
 void JoinNodes(int node1, int node2, int numExperiments, float *dataMatrix, clusterRec *cluster,
 	       int nodeCounter, nodeRec *recArray, float *eWeights,
 	       int matrixWidth, int maxNumber, char type, int numDataPoints){
@@ -436,8 +440,8 @@ void JoinNodes(int node1, int node2, int numExperiments, float *dataMatrix, clus
   }
 
   /* now add data from each node to be joined to the arrays */
-  DoNode(eWeights, cluster, node1, dataMatrix, recArray, nodeCounter, matrixWidth, maxNumber, numDataPoints, type);
-  DoNode(eWeights, cluster, node2, dataMatrix, recArray, nodeCounter, matrixWidth, maxNumber, numDataPoints, type);
+  DoNode(node1, dataMatrix, recArray, nodeCounter, matrixWidth, maxNumber, numDataPoints, type);
+  DoNode(node2, dataMatrix, recArray, nodeCounter, matrixWidth, maxNumber, numDataPoints, type);
 
   /* and then calculate the profile for the new node	*/
   for (dataPoint=0; dataPoint<numDataPoints; dataPoint++){
@@ -479,11 +483,14 @@ void JoinNodes(int node1, int node2, int numExperiments, float *dataMatrix, clus
  * I can change to do it the quicker, though less accurate way.
  */
 
-void DoNode(float *eWeights, clusterRec *cluster, int node, float *dataMatrix, nodeRec *nodeRecArray, int nodeCounter, int matrixWidth, int maxNumber, int numDataPoints, char type){
+static void AddInSingleData(int node, float *dataMatrix, nodeRec *recArray, int nodeCounter,
+    int matrixWidth, int numDataPoints, char type);
+
+static void DoNode(int node, float *dataMatrix, nodeRec *nodeRecArray, int nodeCounter, int matrixWidth, int maxNumber, int numDataPoints, char type){
 
   if (node < maxNumber){ /* if the node is a single gene/experiment */
 
-    AddInSingleData(eWeights, cluster, node, dataMatrix, nodeRecArray, nodeCounter, matrixWidth, numDataPoints, type);
+    AddInSingleData(node, dataMatrix, nodeRecArray, nodeCounter, matrixWidth, numDataPoints, type);
 
   }else{ /* otherwise it's a compound node */
 
@@ -501,7 +508,7 @@ void DoNode(float *eWeights, clusterRec *cluster, int node, float *dataMatrix, n
  * the dataWeights array values accordingly.
  */
 
-void AddInSingleData(float *eWeights, clusterRec *cluster, int node, float *dataMatrix, nodeRec *recArray, int nodeCounter, int matrixWidth, int numDataPoints, char type){
+static void AddInSingleData(int node, float *dataMatrix, nodeRec *recArray, int nodeCounter, int matrixWidth, int numDataPoints, char type){
 
   int dataPoint;
 
@@ -514,7 +521,7 @@ void AddInSingleData(float *eWeights, clusterRec *cluster, int node, float *data
       if (dataMatrix[node*matrixWidth+dataPoint] !=NODATA){
 
 	recArray[nodeCounter-1].summedData[dataPoint]+= dataMatrix[node*matrixWidth+dataPoint];
-	recArray[nodeCounter-1].dataWeights[dataPoint]+=cluster->genes[node].rowWeight;
+	recArray[nodeCounter-1].dataWeights[dataPoint]+=1;
 
       }
       break;
@@ -524,7 +531,7 @@ void AddInSingleData(float *eWeights, clusterRec *cluster, int node, float *data
       if (dataMatrix[dataPoint*matrixWidth+node]!=NODATA){
 
 	recArray[nodeCounter-1].summedData[dataPoint]+=dataMatrix[dataPoint*matrixWidth+node];
-	recArray[nodeCounter-1].dataWeights[dataPoint]+=eWeights[node];
+	recArray[nodeCounter-1].dataWeights[dataPoint]+=1;
 
       }
       break;
@@ -548,11 +555,8 @@ void AddInNodeData(int node, nodeRec *nodeRecArray, int nodeCounter, int maxNumb
 
   for (dataPoint=0; dataPoint<numDataPoints; dataPoint++){
 
-    if ((nodeRecArray[node-maxNumber].summedData[dataPoint])!=NODATA){
-
-      nodeRecArray[nodeCounter-1].summedData[dataPoint] += nodeRecArray[node-maxNumber].summedData[dataPoint];
-      nodeRecArray[nodeCounter-1].dataWeights[dataPoint] += nodeRecArray[node-maxNumber].dataWeights[dataPoint];
-    }
+    nodeRecArray[nodeCounter-1].summedData[dataPoint] += nodeRecArray[node-maxNumber].summedData[dataPoint];
+    nodeRecArray[nodeCounter-1].dataWeights[dataPoint] += nodeRecArray[node-maxNumber].dataWeights[dataPoint];
   }
 
   free(nodeRecArray[node-maxNumber].summedData);
@@ -784,9 +788,6 @@ void PrintTreeFile(nodeRec *arrayRecArray, FILE *outFile, char type, int numNode
   int nodeCounter;
   int num;
   int node;
-  float max;
-
-  max=arrayRecArray[0].joiningCorr;
 
   for (nodeCounter=1; nodeCounter<=numNodes; nodeCounter++){
 
@@ -822,8 +823,7 @@ void PrintTreeFile(nodeRec *arrayRecArray, FILE *outFile, char type, int numNode
 
     }else{
 
-      fprintf(outFile, "%f\n", max!=0 ?
-          ((2*arrayRecArray[nodeCounter-1].joiningCorr)/max)-1 : 0.0);
+      fprintf(outFile, "%f\n", 1.0+arrayRecArray[nodeCounter-1].joiningCorr);
 
     }
 

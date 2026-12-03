@@ -120,8 +120,68 @@ class ClusterIntegration(unittest.TestCase):
         first, last = self.assert_tree("input.gtr", {"GENE0X", "GENE1X", "GENE2X"})
         self.assertEqual(set(first[1:3]), {"GENE0X", "GENE1X"})
         self.assertEqual(set(last[1:3]), {"NODE1X", "GENE2X"})
-        self.assertAlmostEqual(float(first[-1]), 1, delta=0.000002)
-        self.assertAlmostEqual(float(last[-1]), 2 / (5 - (1 + 2) / 2) - 1, delta=0.000002)
+        self.assertAlmostEqual(float(first[-1]), 1 - (2 - 1)**2, delta=0.000002)
+        self.assertAlmostEqual(float(last[-1]), 1 - (5 - (1 + 2) / 2)**2, delta=0.000002)
+
+    def test_centroids_average_present_values_on_both_axes(self):
+        rows = [[1, 1, None], [1, 2, 1], [3, 1, 1]]
+        expected = correlation([1, 1.5, 1], rows[2], [1, 1, 1], False)
+        for axis, matrix, weights, options, suffix, label in (
+            ("gene", rows, {"gene_weights": [2, 1, 1]}, [], "gtr", "GENE"),
+            ("experiment", list(zip(*rows)), {"experiment_weights": [2, 1, 1]},
+             ["-g", 0, "-e", 1], "atr", "ARRY"),
+        ):
+            with self.subTest(axis=axis):
+                path = self.write_pcl(matrix, **weights)
+                self.run_cluster("-f", path, *options)
+                first, last = self.assert_tree(f"input.{suffix}", {f"{label}{i}X" for i in range(3)})
+                self.assertEqual(set(first[1:3]), {f"{label}0X", f"{label}1X"})
+                self.assertAlmostEqual(float(last[-1]), expected, delta=0.000002)
+
+    def test_euclidean_weights_and_exact_matches(self):
+        measurements = [[0, 0, 8], [1, 4, None]]
+        weights = [3, 1, 7]
+        path = self.write_pcl(measurements, experiment_weights=weights)
+        self.run_cluster("-f", path, "-p", 0)
+        score = float(self.read_table("input.gtr")[0][-1])
+        self.assertEqual(score, 1 - (3 * (1 - 0)**2 + (4 - 0)**2) / (3 + 1))
+        path = self.write_pcl(list(zip(*measurements)), gene_weights=weights)
+        self.run_cluster("-f", path, "-p", 0, "-g", 0, "-e", 1)
+        self.assertEqual(float(self.read_table("input.atr")[0][-1]), score)
+        path = self.write_pcl([[1], [1], [2]])
+        self.run_cluster("-f", path, "-p", 0)
+        first = self.read_table("input.gtr")[0]
+        self.assertEqual(set(first[1:3]), {"GENE0X", "GENE1X"})
+        self.assertEqual(float(first[-1]), 1)
+
+    def test_automatic_weights_match_independently_computed_weights(self):
+        rows = [[1, 1, 2], [1, 1, 2], [3, 4, 4], [4, 2, 1]]
+        cutoff, exponent = 6, 2
+
+        def density_weights(vectors):
+            def distance(left, right):
+                return sum((a - b)**2 for a, b in zip(left, right)) / len(left)
+
+            return [
+                1 / sum(max(0, 1 - distance(left, right) / cutoff)**exponent for right in vectors)
+                for left in vectors
+            ]
+
+        original = self.write_pcl(rows)
+        manual = self.write_pcl(rows, path="manual.pcl", gene_weights=density_weights(rows),
+                                experiment_weights=density_weights(list(zip(*rows))))
+        self.run_cluster("-f", original, "-p", 0, "-e", 1)
+        self.run_cluster("-f", original, "-p", 0, "-e", 1, "-u", "automatic",
+                         "--weight-genes", cutoff, exponent, "--weight-experiments", cutoff, exponent)
+        self.run_cluster("-f", manual, "-p", 0, "-e", 1)
+        for suffix in ("gtr", "atr"):
+            automatic = self.read_table(f"automatic.{suffix}")
+            expected = self.read_table(f"manual.{suffix}")
+            self.assertNotEqual(automatic, self.read_table(f"input.{suffix}"))
+            self.assertEqual(len(automatic), len(expected))
+            for actual_join, expected_join in zip(automatic, expected):
+                self.assertEqual(actual_join[:3], expected_join[:3])
+                self.assertAlmostEqual(float(actual_join[-1]), float(expected_join[-1]), delta=0.000002)
 
     def test_line_endings_missing_values_and_log_transform(self):
         rows = [[1, None, 4], [None, 8, None]]
@@ -210,7 +270,8 @@ class ClusterIntegration(unittest.TestCase):
         path = self.write_pcl([[1, 2]])
         for options in (["-g", 3], ["-j", 0], ["-j", 65], ["-v", 2], ["-x", "1.5"],
                         ["-k", 2], ["-s", 1, "-k", 1], ["-s", 1, "-x", 2147483647, "-y", 2],
-                        ["-u", "../escape"], ["-z", 1], ["-g"]):
+                        ["-u", "../escape"], ["-z", 1], ["-g"], ["--weight-genes", 0, 1],
+                        ["--weight-experiments", 1], ["--weight-experiments", 1, -1]):
             with self.subTest(options=options):
                 self.run_cluster("-f", path, *options, success=False)
         header = b"ID\tName\tGWEIGHT\tE0\tE1\n"
@@ -221,7 +282,9 @@ class ClusterIntegration(unittest.TestCase):
                           header + weights + b"G\t\t1\t1e999\t3\n",
                           header + weights + b"G\t\t1\t\0\t3\n",
                           header + weights + b"G" * 1024 + b"\t\t1\t2\t3\n",
-                          header + b"EWEIGHT\t\t\t1\nG\t\t1\t2\t3\n"):
+                          header + b"EWEIGHT\t\t\t1\nG\t\t1\t2\t3\n",
+                          header + b"EWEIGHT\t\t\t-1\t1\nG\t\t1\t2\t3\n",
+                          header + weights + b"G\t\t-1\t2\t3\n"):
             with self.subTest(malformed=malformed[:60]):
                 (self.directory / path).write_bytes(malformed)
                 self.run_cluster("-f", path, success=False)
