@@ -22,6 +22,24 @@ static float FinishPearson(float sum1, float sum2, float sum11, float sum22,
   return -1;
 }
 
+static float UncenteredGeneScore(const float *left, const float *right,
+                                const float *weights, int columns){
+  float leftSquares=0, rightSquares=0, products=0, totalWeight=0;
+  int column;
+  for (column=0; column<columns; ++column){
+    float lhs=left[column], rhs=right[column];
+    if (lhs!=NODATA && rhs!=NODATA){
+      float weight=weights[column];
+      float weightedLeft=weight*lhs, weightedRight=weight*rhs;
+      leftSquares+=weightedLeft*lhs;
+      rightSquares+=weightedRight*rhs;
+      products+=weightedLeft*rhs;
+      totalWeight+=weight;
+    }
+  }
+  return FinishPearson(0, 0, leftSquares, rightSquares, products, totalWeight, 0);
+}
+
 static float EuclideanScore(int left, int right, const float *matrix, int experiments,
                             const float *weights, char type, const clusterRec *cluster, int width){
   double sum=0, totalWeight=0;
@@ -136,6 +154,10 @@ int ScoreFourGenes(const float *left, const float *right, int columns, int strid
    if (!gUsePearson){
      return EuclideanScore(geneCounter, comparedToCounter, dataMatrix, numExperiments,
                            eWeights, type, cluster, matrixWidth);
+   }
+   if (type=='G' && !kgCentered){
+     return UncenteredGeneScore(dataMatrix+geneCounter*matrixWidth,
+         dataMatrix+comparedToCounter*matrixWidth, eWeights, numExperiments);
    }
 
      if (type=='G'){ /* if we're correlating genes */

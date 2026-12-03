@@ -31,7 +31,8 @@ On the supplied 800-gene fixture, all 800 gene weights and 82 experiment weights
 - `make test` runs the historical fixture checks and the Python 3 integration suite. Small synthetic PCL inputs check weighted Pearson scores against independently calculated results, Euclidean merge scores, tree structure, preservation of CDT cells and labels, log transformation, partition membership, and parser and CLI rejection paths. Seeded and tie-heavy inputs check that threading and SIMD preserve the serial output.
 - `make test-sanitize` builds an isolated binary and runs both suites with AddressSanitizer and UndefinedBehaviorSanitizer. The integration tests caught a use-after-free when SOM filtering dropped a row and a k-means output collision when using `-u`. Both cases have regression coverage.
 - Audit fixes include removing interactive `gets` calls, bounding PCL fields and matrix dimensions, validating experiment weights and partition sizes, fixing all-missing SOM row scanning and k-means assignment initialization, bounding filename formatting, preventing accidental writes over the input, and avoiding a zero divisor in the Euclidean tree writer.
-- Numerical checks cover non-unit weights and missing values through a second merge on both axes, plus automatically calculated weights against an independent density calculation. Remaining audit areas include the legacy sparse cache's insertion and replenishment rules, recursion depth for very large trees, and floating-point behavior for extreme inputs.
+- Numerical checks cover non-unit weights and missing values through a second merge on both axes, plus automatically calculated weights against an independent density calculation. The exhaustive merge checker keeps every active pair, rebuilds centroids from original members, and checks each chosen merge and displayed score. It accepts alternative ties within its numeric tolerance. The normal suite checks 72 trees across both axes and three metrics. The extended 180-seed pass checked 1,080 trees without a discrepancy. Recursion depth for very large trees and floating-point behavior for extreme inputs remain open.
+- The cache compares incoming scores with the current tail even when the list has spare slots. This keeps discarded candidates at or below the cached tail at the time they were skipped. Refilling when the list runs empty is what lets those discarded candidates compete again. Admitting weaker candidates merely to fill spare slots would require tracking the highest omitted score or changing the refill trigger.
 
 ## Performance
 
@@ -58,6 +59,22 @@ Median seconds on Apple ARM64 and Apple Clang 21.0.0 at `-O3`, with 4,800 rows �
 | Four workers + NEON | 1.211 | 0.112 | 0.962 |
 
 All five modes produced identical outputs on this workload. The combined mode was 6.9× faster for initial pairs and 1.6× faster overall against modern scalar. The serial merge phase dominates the combined run. If optimizing further, measure the merge loop first and consider caching data needed by repeated correlations. Benchmark an independent larger dataset before generalizing these gains.
+
+### Independent merge profile
+
+The [Gasch et al. yeast stress-response PCL](https://gen-files.princeton.edu/sgdlite/yeast_datasets/#expression) contains 6,139 genes and 174 arrays. Prepare it for XCluster by inserting two empty metadata fields in the EWEIGHT row. The source file SHA-256 is `910250dd4449493eda0586af5b502f8ab03412080565f8fdee36dab95a22c2ab`. The dataset is used locally for benchmarking.
+
+```sh
+awk 'NR==2{sub(/^EWEIGHT\t/,"EWEIGHT\t\t\t")} {print}' stressResponse.pcl > gasch.pcl
+make cluster-profile
+./cluster-profile -f gasch.pcl -u profile -j 4 -v 1
+python3 tests/benchmark.py --input gasch.pcl --reference /path/to/c086ee3/cluster --repeats 3
+XCLUSTER_ORACLE_CASES=180 python3 tests/integration.py ./cluster ClusterIntegration.test_sparse_cache_against_all_active_pairs
+```
+
+Three instrumented runs of the pre-optimization scorer showed a median of 5.449 s in cache updates, 0.036 s in merge selection, and 0.009 s in centroid construction and tree joining. Cache updates evaluated 18,834,453 pairs involving newly formed nodes and 11,001,621 pairs for cache refills. Pair timing samples pointed to scoring as the dominant cost within updates. The instrumented build reports exact call counts and samples one in 64 pair calculations. Apple Instruments was unavailable in this environment.
+
+On Apple ARM64 with Apple Clang and `-O3`, three alternating measured runs after warm-up compared the standard builds at `-j 4 -v 1`. Skipping unused mean accumulators in scalar uncentered gene scoring brought the median serial merge time from **5.601 s to 5.137 s** (8.3% lower) and wall time from **6.309 s to 5.849 s** (7.3% lower). The CDT and GTR were byte-identical between builds. The next optimization target is the work spent rescoring pairs during refills.
 
 ## License
 
