@@ -50,6 +50,11 @@ test "$(wc -l <centered.atr)" -eq 81
 for extension in cdt gtr atr; do
     cmp "centered.$extension" "centered_simd.$extension"
 done
+awk 'BEGIN { FS=OFS="\t" } NR==2 { for (i=4; i<=NF; ++i) $i=(i%5)/3 } { print }' input.pcl >weighted.pcl
+"$binary" -f weighted.pcl -g 2 >stdout.txt
+"$binary" -f weighted.pcl -g 2 -v 1 -j 4 -u weighted_simd >stdout.txt
+cmp weighted.cdt weighted_simd.cdt
+cmp weighted.gtr weighted_simd.gtr
 "$binary" -f input.pcl -u distance -e 1 -p 0 >stdout.txt
 "$binary" -f input.pcl -u kmeans -k 3 -r 0 >stdout.txt
 "$binary" -f input.pcl -u som -s 1 -x 2 -y 2 -r 0 >stdout.txt
