@@ -19,12 +19,17 @@
 
 
 #include "cluster.h"
+#include <errno.h>
+#include <limits.h>
+
+static void PrintHelp(FILE *stream);
+static char *ParseOptions(int argc, char **argv, int *x, int *y);
 
 /* Main */
 
 int main(int argc, char *argv[]){
   
-  char	ifile[1024];				/* Path names must be 1024 chars or less */
+  char *ifile;
   int	numExperiments=0;
   int	numLines=0;
   float	*dataMatrix;
@@ -36,17 +41,20 @@ int main(int argc, char *argv[]){
   int x=1, y=1; /* dimensions of SOM */
   
   
-  if(argc==1 || argc==0){
-    printf ("Enter input file: ");
-    gets (ifile);
-    GetUserInput(&x, &y);
-  }else{
-    ParseOptions(ifile, argc, argv, &x, &y);
+  if (argc==1){
+    PrintHelp(stderr);
+    return 1;
   }
+  if (argc==2 && (!strcmp(argv[1], "-h") || !strcmp(argv[1], "--help"))){
+    PrintHelp(stdout);
+    return 0;
+  }
+  ifile=ParseOptions(argc, argv, &x, &y);
   
   istream=OpenInFile(ifile);
   
   GetDataSize(istream, &numExperiments, &numLines);
+  if (gPartition==2 && x>numLines) Error("More k-means clusters than genes");
   
   cluster.numGenes=numLines; /* put these in experiment to cut down on number of arguments that need passing */
   
@@ -219,428 +227,78 @@ char *GetFilePrefix(char *ifile){
   
 }
 
-/*
- * Function: GetUserInput
- * Usage: GetUserInput(&x, &y)
- * ---------------------------
- * This function gets input form the user, as regards whether they want to cluster
- * experiments, and whether they want to use a centered metric for correlation.
- * It also checks whether they want to partition the data (and how), whether they
- * want to log transform the data, and whether they want to normalize of filter the data.
- */
- 
-void GetUserInput(int *x, int *y){
-
-  	GetTransformationOptions();
-  		
-  	GetPartitionOptions(x, y);
-  	
-  	/* GetOrganisationMethod(); */ /* not yet needed, as there's only one method */
-  
-   	GetDistanceMeasure();
-  
-  	GetExperimentOptions();
-  	
+static void PrintHelp(FILE *stream){
+  fputs(
+    "Usage: cluster -f FILE [options]\n"
+    "  -h       Show this help\n"
+    "  -f FILE  Tab-delimited PCL input\n"
+    "  -g 0|1|2 Gene clustering: off, uncentered (default), centered\n"
+    "  -e 0|1|2 Experiment clustering: off (default), uncentered, centered\n"
+    "  -p 0|1   Similarity: Euclidean or correlation (default)\n"
+    "  -l 0|1   Log2-transform input (default 0)\n"
+    "  -s 0|1   Self-organizing map (default 0)\n"
+    "  -x N     SOM width (default 1)\n"
+    "  -y N     SOM height (default 1)\n"
+    "  -k N     Partition into N k-means clusters\n"
+    "  -r 0|1   Seed partitioning from the clock (default 1)\n"
+    "  -u STEM  Name outputs STEM in the input directory\n",
+    stream);
 }
 
-
-/*
- * Function: GetTransformationOptions
- * Usage:
- * ----------------------------------
- * This function checks whether they want to log transform the data
- */
- 
-void GetTransformationOptions(void){
-
-	char inputLine[64];
- 
- 	printf("\nDo the data need to be log transformed?(yes/no)\n");
- 	
- 	CheckYesOrNo(inputLine);
- 	
- 	if ((!strcmp(inputLine, "yes"))||(!strcmp(inputLine, "YES"))){
-		gLogData=1;
-	}
-
+static int OptionNumber(const char *option, const char *value, int min, int max){
+  char *end;
+  long number;
+  if (*value < '0' || *value > '9') Error("Invalid value for %s: %s", option, value);
+  errno=0;
+  number=strtol(value, &end, 10);
+  if (*end || errno || number<min || number>max)
+    Error("Invalid value for %s: %s", option, value);
+  return (int)number;
 }
 
-/*
- * Function: GetPartitionOptions
- * Usage:
- * -----------------------------
- * This function checks if, and how they want to partition the data
- */
- 
-void GetPartitionOptions(int *x, int *y){
-
-	char inputLine[64];
-	
-	while (1){
- 
- 		printf("\nWhat method do you want to use to partition the data?\n\n");
-    	printf("None\t- 0\nSOMs\t- 1\nk-means\t- 2\n\n");
-    
-    	gets(inputLine);
-    
-    	if(!strcmp(inputLine, "0")) break; /* no partitioning */
-      
-      	if(!strcmp(inputLine, "1")){ /* they want to make a SOM */
-	
-			gPartition=1;
-			while(1){
-	  			printf("\nPlease enter the dimensions you want for your SOM.\n\nx:");
-	  			gets(inputLine);
-	  			*x=StringToReal(inputLine);
-	  			printf("y:");
-	  			gets(inputLine);
-	  			*y=StringToReal(inputLine);
-	  			if (((*x)*(*y))>200) {
-	    			printf ("That's %d SOM nodes.  Are you kidding? (yes/no)\n", (*x)*(*y));
-	    			CheckYesOrNo(inputLine);
-	    			if ((!strcmp(inputLine, "no"))||(!strcmp(inputLine, "no"))) break; /* they really want >200 nodes */
-	  			}else{ /* they wanted <200 nodes */
-	    			break;
-	  			}
-			}	
-	
-      	}else if (!strcmp(inputLine, "2")){ /* they want to make k-means clusters */
-	
-			gPartition=2;
-		
-			printf("\nPlease enter the number of k-means clusters you'd like.\n\nk:");
-			gets(inputLine);
-			*x=StringToReal(inputLine);
-		
-   	   	}else{
-   	   	
-   	   		printf("Please enter \"0\", \"1\", or \"2\"\n");
-   	   		continue;
-   	   	}
-   	   	
-   	   	/* if we get here, they want either k-means or SOMs, so check whether they want to randomize or not */
-   	   		
-   	   	printf("\nDo you want to randomize the partioning (yes/no)\n");
-		CheckYesOrNo(inputLine);
-	    if ((!strcmp(inputLine, "no"))||(!strcmp(inputLine, "NO"))){
-	    	gRandomize=0;
-	   	}
-   	   
-   	   	break; /* they gave a reasonable answer if we got here */
-   	   		
-   	}
-   	   
-}
-
-/*
- * Function: GetOrganisationMethod
- * Usage:
- * --------------------------
- * This function checks what organisation method they want to use.
- * At present there is only one method (Agglomerative Clustering), but in future
- * this will hopefully change (eg Divisive Clustering)
- */
-
-void GetOrganisationMethod(void){
-
-	char inputLine[64];
-  
-	while (1){
-    
-    	printf("\nWhat method do you want to use to organize the data?\n\n");
-    	printf("Agglomerative Clustering - 1\n\n");
-    
-    	gets(inputLine);
-    	
-    	if (!(!strcmp(inputLine, "1"))){
-    		printf("Please answer 1\n");
-    	}else {
-      		gOrganize=1;
-     		break;
-    	}
-  	}
-}
-
-/*
- * Function: GetDistanceMeasure
- * Usage:
- * ----------------------------
- * This function checks what distance measure (Pearson correlation or
- * Euclidean distance) they want to use.  More measures will (hopefully) be added
- * in future.
- */
- 
-void GetDistanceMeasure(void){
-
-	char inputLine[64];
-	
-	while (1){
-    	printf("\nWhat distance measure do you want to use?\n\n");	
-    	printf("Pearson Correlation - 0\nEuclidean Distance  - 1\n\n");	
-    	gets(inputLine);		
-    	if (!((!strcmp(inputLine, "0"))||(!strcmp(inputLine, "1")))){		
-      		printf("Please answer '0' or '1'\n");
-    	}else {
-      		if (!strcmp(inputLine, "0")){ /* find out what pearson metric they want */
-      			printf("\nDo you want to cluster genes (yes/no)? \n");
-    			CheckYesOrNo(inputLine);
-    			if ((!(strcmp(inputLine, "YES")))||(!(strcmp(inputLine, "yes")))){
-		   			GetGeneMetric();
-		   		}else{
-   					gShouldClusterGenes=0;
-   				}
-      		}else{
-				gUsePearson=0;
-      		}
-      		break;
-    	}
-  	}
-  	
-}
-
-/*
- * Function: GetGeneMetric
- * Usage: 
- * ------------------------
- * This function checks whether they want to use a centered or 
- * uncentered metric for the genes, if pearson was chosen as the
- * distance metric.
- */
- 
-void GetGeneMetric(void){
-
-	char inputLine[64];
-	
-    printf("Do you want to use a correlation with a centered metric for the genes (yes/no)? \n");
-    CheckYesOrNo(inputLine);	
-    	
-    if ((!strcmp(inputLine, "yes"))||(!strcmp(inputLine, "YES"))){
-		kgCentered=1;
-   	}
-  	
-}
-
-/*
- * Function: GetExperimentOptions
- * Usage:
- * ------------------------------
- * This functions checks whether they want to cluster by experiment as well, and if so
- * whether they want a centered or uncentered metric, if they are using Pearson Correlation
- */
- 
-void GetExperimentOptions(void){
-
-	char inputLine[64];
-
-	printf("Do you want to cluster experiments (yes/no)? \n");
-    
-    CheckYesOrNo(inputLine);
-    
-    if ((!(strcmp(inputLine, "YES")))||(!(strcmp(inputLine, "yes")))){
-
-		gShouldClusterExperiments=1;
-
-		if(gUsePearson){
-
-			printf("Do you want to use a correlation with a centered metric for the experiments (yes/no)? \n");
-			CheckYesOrNo(inputLine);
-	  			
-	  		if ((!strcmp(inputLine, "yes"))||(!strcmp(inputLine, "YES"))){
-	      		keCentered=1;
-	    	}
-	    							
-      	}
-    
+static char *ParseOptions(int argc, char **argv, int *x, int *y){
+  char *input=NULL;
+  int som=0, centroids=0;
+  int index;
+  if ((argc-1)%2) Error("Expected a value for each option. See -h.");
+  for (index=1; index<argc; index+=2){
+    const char *option=argv[index];
+    const char *value=argv[index+1];
+    int mode;
+    if (strlen(option)!=2 || option[0]!='-') Error("Unknown option: %s", option);
+    switch (option[1]){
+    case 'f': input=argv[index+1]; break;
+    case 'g':
+      mode=OptionNumber(option, value, 0, 2);
+      gShouldClusterGenes=mode!=0;
+      kgCentered=mode==2;
+      break;
+    case 'e':
+      mode=OptionNumber(option, value, 0, 2);
+      gShouldClusterExperiments=mode!=0;
+      keCentered=mode==2;
+      break;
+    case 'p': gUsePearson=OptionNumber(option, value, 0, 1); break;
+    case 'l': gLogData=OptionNumber(option, value, 0, 1); break;
+    case 'r': gRandomize=OptionNumber(option, value, 0, 1); break;
+    case 's': som=OptionNumber(option, value, 0, 1); break;
+    case 'x': *x=OptionNumber(option, value, 1, INT_MAX); break;
+    case 'y': *y=OptionNumber(option, value, 1, INT_MAX); break;
+    case 'k': centroids=OptionNumber(option, value, 1, INT_MAX); break;
+    case 'u':
+      if (!*value || strchr(value, '/')) Error("-u requires a filename stem");
+      gPrefix=value;
+      gUID=1;
+      break;
+    default: Error("Unknown option: %s. See -h.", option);
     }
-}
-
-/*
- * Function: GetYesOrNo
- * Usage:
- * --------------------
- * This function simply asks for an input, and checks whether it is yes or no.
- * It stays continues prompting for a yes or no until one is received.
- */
- 
-void CheckYesOrNo(char *inputLine){
-
-	while(1){
-		gets(inputLine);
-		if (!((!strcmp(inputLine, "yes"))||(!strcmp(inputLine, "YES"))||(!strcmp(inputLine, "no"))
-			||(!strcmp(inputLine, "NO")))){
-	    	printf("Please answer yes or no\n");
-		}else{
-			break;
-		}
-	}
-}
-
-/*
- * Function: ParseOptions
- * Usage: ParseOptions(ifile, argc, argv, &x, &y)
- * ----------------------------------------------
- * This function parses supplied command line options.
- * Command line options are as follows:
- * -f filename
- * -g 1|2 ; 1 indicates non-centered metric, 2 indicates centered metric when clustering genes.  1 is default.
- * -e 0|1|2 ; 0 indicates no experiment clustering, see above for 1 and 2.  0 is the default.
- * -p 0|1 ; whether to use pearson correlation (1), or Euclidean distance (0).  1 is the default.
- * -s 0|1 ; whether to make a SOM (1), or hierarchically cluster (0).  0 is the default.
- * -x specify x dimension of SOM
- * -y specify y dimension of SOM
- * -r 0|1 ; whether to seed the random number generator with the time when making a SOM.  1 is the default.
- * The arguments can be passed in any order.
- */
-
-void ParseOptions(char *ifile, int argc, char** argv, int *x, int *y){
-  
-	int i;
- 	int foundFileName=0;
-  	int length;
-  
-  	if ((argc-1)%2)Error("Incorrect number of command line arguments");
-  
-  	for(i=1; i<argc; i+=2){
-    
-  		if (!(strcmp("-k", argv[i]))){     /* k-means clustering */
-      
-      		gPartition=2;
-      		*x=(int)StringToReal(argv[i+1]);
-      
-      		if(*x<=0) Error("You must have more than zero clusters");
-      
-    	}else if (!(strcmp("-l", argv[i]))){  /* log transformation */
-      
-      		if(!(strcmp("0", argv[i+1]))){ /* default, no action needed */
-	
-      		}else if (!(strcmp("1", argv[i+1]))){
-	
-				gLogData=1;
-	
-      		}else{
-	
-				Error("Unrecognized value for the \"-g\" option.  Only 1 and 2 are valid");
-	
-      		}
-      
-    	}else if (!(strcmp("-u", argv[i]))){
-      
-      		length=strlen(argv[i+1]);
-      
-      		gPrefix=malloc((length+1)*sizeof(char));
-      
-      		strcpy(gPrefix, argv[i+1]);
-      
-      		gPrefix[length]='\0';
-      
-      		gUID=1;
-      
-    	}else if (!(strcmp("-f", argv[i]))){
-      
-      		strcpy(ifile, argv[i+1]);
-      
-      		foundFileName=1;
-      
-    	}else if (!(strcmp("-g", argv[i]))){ /* genes parameter */
-    	
-    		if (!(strcmp("0", argv[i+1]))){ /* they don't want to cluster genes */
-    		
-    			gShouldClusterGenes=0;
-      
-      		}else if (!(strcmp("1", argv[i+1]))){ /* default, no action needed */
-	
-      		}else if (!(strcmp("2", argv[i+1]))){
-	
-				kgCentered=1;
-	
-      		}else{
-	
-				Error("Unrecognized value for the \"-g\" option.  Only 0, 1 and 2 are valid");
-	
-      		}
-      
-    	}else if (!(strcmp("-e", argv[i]))){
-      
-      		if(!(strcmp("0", argv[i+1]))){ /* default, no action needed */
-	
-      		}else if (!(strcmp("1", argv[i+1]))){
-	
-				gShouldClusterExperiments=1;
-	
-      		}else if (!(strcmp("2", argv[i+1]))){
-	
-				gShouldClusterExperiments=1;
-	
-				keCentered=1;
-	
-      		}else{
-	
-				Error("Unrecognized value for the \"-e\" option.  Only 0, 1 and 2 are valid");
-	
-      		}
-      
-    	}else if (!(strcmp("-p", argv[i]))){
-      
-      		if(!(strcmp("1", argv[i+1]))){ /* default, no action needed */
-	
-      		}else if (!(strcmp("0", argv[i+1]))){
-	
-				gUsePearson=0;
-	
-      		}else{
-	
-				Error("Unrecognized value for the \"-p\" option.  Only 0 and 1 are valid");
-	
-      		}
-      
-    	}else if (!(strcmp("-s", argv[i]))){
-      
-      		if(!(strcmp("0", argv[i+1]))){ /* default, no action needed */
-	
-      		}else if (!(strcmp("1", argv[i+1]))){
-	
-				gPartition=1; /* want to make SOMs */
-	
-      		}else{
-	
-				Error("Unrecognized value for the \"-s\" option.  Only 0 and 1 are valid");
-	
-      		}
-      
-    	}else if (!(strcmp("-x", argv[i]))){
-      
-      		*x=(int)StringToReal(argv[i+1]);
-      
-    	}else if (!(strcmp("-y", argv[i]))){
-      
-      		*y=(int)StringToReal(argv[i+1]);
-      
-    	}else if (!(strcmp("-r", argv[i]))){
-      
-      		if(!(strcmp("1", argv[i+1]))){ /* default, no action needed */
-	
-      		}else if (!(strcmp("0", argv[i+1]))){
-	
-				gRandomize=0;
-	
-      		}else{
-	
-				Error("Unrecognized value for the \"-s\" option.  Only 0 and 1 are valid");
-	
-      		}
-      
-    	}else{
-      
-      		Error("Unrecognized command line option.  Only -f, -e, -g, -p, -s, -x, -y and -r are valid (currently!)");
-      
-    	}
-    
-  	}
-  
-  	if(!foundFileName)Error("You passed in command line arguments without specifying a filename");
-  
-  	if(gPartition==1 && !((*x>0) && (*y>0)))Error("You indicated you wanted to make a SOM, but didn't \nspecify positive arguments for both the x and y dimensions");
-  
+  }
+  if (!input || !*input) Error("Specify an input file with -f. See -h.");
+  if (som && centroids) Error("Choose either SOM (-s 1) or k-means (-k)");
+  if (som && *x>INT_MAX / *y) Error("SOM dimensions are too large");
+  gPartition=som ? 1 : (centroids ? 2 : 0);
+  if (centroids) *x=centroids;
+  return input;
 }
 
 /*

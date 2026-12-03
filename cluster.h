@@ -89,8 +89,7 @@ int gShouldClusterExperiments=0; /* Keeps track of whether to cluster experiment
 int gUsePearson=1; /* if they want to use Pearson correlation or Euclidean distance */
 int gRandomize=1; /* if they want to seed the random number generator */
 int gPartition=0; /* the method by which they want to partition the data */
-int gOrganize=1; /* the method by which they want to organize the data */
-char* gPrefix; /* if they want to pass in a unique identifier, as oppposed to using the filename */
+const char* gPrefix; /* if they want to pass in a unique identifier, as oppposed to using the filename */
 int  gUID=0; /* whether they passed in a unique identifier */
 
 /************************************************************** Function Prototypes ***************************/
@@ -98,18 +97,9 @@ int  gUID=0; /* whether they passed in a unique identifier */
 /************************************************************** General Functions *****************************/
 
 int     main(int argc, char *argv[]);
-void    ParseOptions(char *ifile, int argc, char **argv, int *x, int *y);
 void	MakeFileNames(char *ifile, char **gtrFileName, char **cdtFileName, char **atrFileName);
 char	*GetFilePrefix(char *ifile);
 
-void	GetUserInput(int *x, int *y);
-void	GetTransformationOptions(void);
-void	GetPartitionOptions(int *x, int *y);
-void	GetOrganisationMethod(void);
-void	GetDistanceMeasure(void);
-void	GetGeneMetric(void);
-void	GetExperimentOptions(void);
-void	CheckYesOrNo(char *inputLine);
 
 void	GetDataSize(FILE *istream, int *numExperiments, int *numLines);
 void	DoMemoryAllocation(float **eWeights, int numExperiments, char ***experimentNames,
