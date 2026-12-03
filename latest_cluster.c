@@ -1251,6 +1251,7 @@ void MakeCorrelations(clusterRec *cluster, float *dataMatrix, int numExperiments
  float CalculateCorrelation(int geneCounter, int comparedToCounter, float *dataMatrix, int numExperiments, float *eWeights, char type, int numGenes, clusterRec *cluster, int matrixWidth){
    float Sum1, Sum2, Sum11, Sum22, Sum12, Ave1, Ave2, Count, Corr, norm, diff;
    float *genePtr, *cmpPtr, *colPtr;
+   int row;
    register float colWeight;
    register float geneVal;
    register float cmpVal;
@@ -1276,14 +1277,12 @@ void MakeCorrelations(clusterRec *cluster, float *dataMatrix, int numExperiments
 	 }
        }
      } else { /* must be correlating experiments */
-       for(genePtr=&dataMatrix[geneCounter], cmpPtr=&dataMatrix[comparedToCounter], colPtr=&cluster->genes[0].rowWeight;
-	   genePtr<&dataMatrix[numGenes*matrixWidth+geneCounter];
-	   genePtr+=matrixWidth, cmpPtr+=matrixWidth, ((nameRec*)colPtr)++){
+       for(row=0; row<numGenes; row++){
 	 
-	 geneVal=*genePtr;
-	 cmpVal=*cmpPtr;
+	 geneVal=dataMatrix[row*matrixWidth+geneCounter];
+	 cmpVal=dataMatrix[row*matrixWidth+comparedToCounter];
 	 if(geneVal!=NODATA && cmpVal!=NODATA){
-	   colWeight=*colPtr;
+	   colWeight=cluster->genes[row].rowWeight;
 	   Sum1+=colWeight * geneVal;
 	   Sum2+=colWeight * cmpVal;
 	   Sum11+=colWeight * geneVal * geneVal;
