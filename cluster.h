@@ -95,6 +95,7 @@ extern int gPartition;
 extern const char* gPrefix;
 extern int  gUID;
 extern int gThreads;
+extern int gSimd;
 
 /************************************************************** Function Prototypes ***************************/
 
@@ -134,6 +135,8 @@ void	MakeCorrelations(clusterRec *cluster, float *dataMatrix, int numExperiments
 float	CalculateCorrelation(int geneCounter, int comparedToCounter, float *dataMatrix, int numExperiments,
 			     float *eWeights, char type, int numGenes, clusterRec *cluster, int matrixWidth);
 void	CheckToInsert(clusterRec *cluster, int geneCounter, int comparedToCounter, float pearsonCorrelation);
+int ScoreFourGenes(const float *left, const float *right, int columns, int stride,
+                   const float *weights, float scores[4]);
 void	InsertSorted(correlationRec **list, correlationRec *newOne);
 correlationRec *SwitchLast(correlationRec **list, correlationRec* newOne);
 correlationRec	*DeleteLast(correlationRec **list);

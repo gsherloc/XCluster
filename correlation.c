@@ -1,5 +1,66 @@
 #include "cluster.h"
 
+#if defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
+
+static float FinishPearson(float sum1, float sum2, float sum11, float sum22,
+                          float sum12, float count, int centered){
+  float norm;
+  if (!count) return 0;
+  if (centered){
+    float ave1=sum1/count, ave2=sum2/count;
+    norm=sqrt((sum11 - 2 * ave1 * sum1 + count * ave1 * ave1)*
+              (sum22 - 2 * ave2 * sum2 + count * ave2 * ave2));
+    if (norm>0)
+      return (sum12 - sum1 * ave2 - sum2 * ave1 + count * ave1 * ave2)/norm;
+  }else{
+    norm=sqrt(sum11*sum22);
+    if (norm>0) return sum12/norm;
+  }
+  return -1;
+}
+
+int ScoreFourGenes(const float *left, const float *right, int columns, int stride,
+                   const float *weights, float scores[4]){
+#if defined(__aarch64__) && defined(__ARM_NEON)
+  const float32x4_t zero=vdupq_n_f32(0), missing=vdupq_n_f32(NODATA);
+  float32x4_t sum1=zero, sum2=zero, sum11=zero, sum22=zero, sum12=zero, count=zero;
+  int column, lane;
+  for (column=0; column<columns; ++column){
+    float32x4_t lhs, rhs, weight, weightedLeft, weightedRight;
+    uint32x4_t valid;
+    if (left[column]==NODATA) continue;
+    rhs=(float32x4_t){right[column], right[stride+column],
+                    right[2*stride+column], right[3*stride+column]};
+    valid=vmvnq_u32(vceqq_f32(rhs, missing));
+    lhs=vbslq_f32(valid, vdupq_n_f32(left[column]), zero);
+    rhs=vbslq_f32(valid, rhs, zero);
+    weight=vbslq_f32(valid, vdupq_n_f32(weights[column]), zero);
+    weightedLeft=weight*lhs;
+    weightedRight=weight*rhs;
+    sum1+=weightedLeft;
+    sum2+=weightedRight;
+    sum11+=weightedLeft*lhs;
+    sum22+=weightedRight*rhs;
+    sum12+=weightedLeft*rhs;
+    count+=weight;
+  }
+  for (lane=0; lane<4; ++lane)
+    scores[lane]=FinishPearson(sum1[lane], sum2[lane], sum11[lane], sum22[lane],
+                               sum12[lane], count[lane], kgCentered);
+  return 1;
+#else
+  (void)left;
+  (void)right;
+  (void)columns;
+  (void)stride;
+  (void)weights;
+  (void)scores;
+  return 0;
+#endif
+}
+
 /*
  * Function: CalculateCorrelation
  * Usage: pearsonCorrelation=CalculateCorrelation(geneCounter, comparedToCounter, dataMatrix, numExperiments, eWeights, type, cluster->numGenes)
@@ -18,13 +79,13 @@
  */
 
  float CalculateCorrelation(int geneCounter, int comparedToCounter, float *dataMatrix, int numExperiments, float *eWeights, char type, int numGenes, clusterRec *cluster, int matrixWidth){
-   float Sum1, Sum2, Sum11, Sum22, Sum12, Ave1, Ave2, Count, Corr, norm, diff;
+   float Sum1, Sum2, Sum11, Sum22, Sum12, Count, Corr, diff;
    float *genePtr, *cmpPtr, *colPtr;
    int row;
    register float colWeight;
    register float geneVal;
    register float cmpVal;
-   Sum1 = Sum2 = Sum11 = Sum22 = Sum12 = Count = Ave1 = Ave2 = 0;
+   Sum1 = Sum2 = Sum11 = Sum22 = Sum12 = Count = 0;
    Corr=-1.0;
 
    if(gUsePearson){
@@ -62,24 +123,8 @@
        }
      }
 
-     if (Count){
-
-       if((kgCentered && type=='G')||(keCentered && type =='E')){
-	 Ave1 = Sum1/Count;
-	 Ave2 = Sum2/Count;
-	 norm=sqrt((Sum11 - 2 * Ave1 * Sum1 + Count * Ave1 * Ave1)*(Sum22 - 2 * Ave2 * Sum2 + Count * Ave2 * Ave2));
-	 if (norm>0){
-	   Corr = (Sum12 - Sum1 * Ave2 - Sum2 * Ave1 + Count * Ave1 * Ave2) /norm;
-	 }
-       }else{
-	 norm=sqrt(Sum11*Sum22);
-	 if (norm>0){
-	   Corr=(Sum12/norm);
-	 }
-       }
-     }else{
-       Corr=0;
-     }
+     return FinishPearson(Sum1, Sum2, Sum11, Sum22, Sum12, Count,
+                          type=='G' ? kgCentered : keCentered);
    }else{ /* using Euclidean distance */
      if (type=='G'){ /* if we're correlating genes */
        for(genePtr=&dataMatrix[geneCounter*matrixWidth], cmpPtr=&dataMatrix[comparedToCounter*matrixWidth];

@@ -33,8 +33,17 @@ awk -F '\t' '
 "$binary" -f input.pcl -u threaded -j 4 >stdout.txt
 cmp input.cdt threaded.cdt
 cmp input.gtr threaded.gtr
+for workers in 1 4; do
+    "$binary" -f input.pcl -u simd -v 1 -j "$workers" >stdout.txt
+    cmp input.cdt simd.cdt
+    cmp input.gtr simd.gtr
+done
 "$binary" -f input.pcl -u centered -e 2 -g 2 >stdout.txt
 test "$(wc -l <centered.atr)" -eq 81
+"$binary" -f input.pcl -u centered_simd -e 2 -g 2 -v 1 -j 4 >stdout.txt
+for extension in cdt gtr atr; do
+    cmp "centered.$extension" "centered_simd.$extension"
+done
 "$binary" -f input.pcl -u distance -e 1 -p 0 >stdout.txt
 "$binary" -f input.pcl -u kmeans -k 3 -r 0 >stdout.txt
 "$binary" -f input.pcl -u som -s 1 -x 2 -y 2 -r 0 >stdout.txt

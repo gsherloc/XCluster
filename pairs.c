@@ -33,13 +33,25 @@ static float Score(const PairWork *work, Pair pair){
       work->weights, work->type, work->cluster->numGenes, work->cluster, work->width);
 }
 
+static size_t ScoreGroup(const PairWork *work, Pair pair, size_t remaining, float *scores){
+  if (gSimd && work->type=='G' && gUsePearson && remaining>=4 &&
+      work->total-pair.right>=4 &&
+      ScoreFourGenes(work->matrix+pair.left*work->width,
+          work->matrix+pair.right*work->width, work->experiments, work->width,
+          work->weights, scores))
+    return 4;
+  *scores=Score(work, pair);
+  return 1;
+}
+
 static void *ScoreBatch(void *context){
   const PairWork *work=context;
   Pair pair=work->first;
   size_t index;
-  for (index=0; index<work->count; ++index){
-    work->scores[index]=Score(work, pair);
-    Advance(&pair, work->total);
+  for (index=0; index<work->count;){
+    size_t scored=ScoreGroup(work, pair, work->count-index, work->scores+index);
+    index+=scored;
+    while (scored--) Advance(&pair, work->total);
   }
   return NULL;
 }
@@ -47,8 +59,12 @@ static void *ScoreBatch(void *context){
 static void SerialPairs(PairWork *work){
   Pair pair={0, 1};
   while (pair.left<work->total-1){
-    CheckToInsert(work->cluster, pair.left, pair.right, Score(work, pair));
-    Advance(&pair, work->total);
+    float scores[4];
+    size_t index, count=ScoreGroup(work, pair, 4, scores);
+    for (index=0; index<count; ++index){
+      CheckToInsert(work->cluster, pair.left, pair.right, scores[index]);
+      Advance(&pair, work->total);
+    }
   }
 }
 
