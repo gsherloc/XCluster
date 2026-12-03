@@ -437,14 +437,14 @@ void MakeEvolutionFileNames(char **fileNames, int numNodes, char *ifile, SOM* SO
 
   char* prefix;
   int i;
-  char num[20];
+  char num[48];
   FILE *current;
 
   prefix=GetFilePrefix(ifile);
 
   for (i=0; i<numNodes; i++){
 
-    sprintf(num, "_%d_%d_som%d.evo", SOMdesign->x, SOMdesign->y, i);
+    snprintf(num, sizeof num, "_%d_%d_som%d.evo", SOMdesign->x, SOMdesign->y, i);
 
     fileNames[i]=malloc((strlen(prefix)+strlen(num)+1)*sizeof(char));
 
@@ -766,14 +766,14 @@ void MakeCorrelationFileNames(char **fileNames, char *ifile, int numNodes, SOM *
 
   char *prefix;
   int i;
-  char num[32];
+  char num[48];
   FILE *current;
 
   prefix=GetFilePrefix(ifile);
 
   for (i=0; i<numNodes; i++){
 
-    sprintf(num, "_%d_%d_som%d.cor", SOMdesign->x, SOMdesign->y, i);
+    snprintf(num, sizeof num, "_%d_%d_som%d.cor", SOMdesign->x, SOMdesign->y, i);
 
     fileNames[i]=malloc((strlen(prefix)+strlen(num)+1)*sizeof(char));
 
@@ -943,15 +943,16 @@ void PrintSomData(float *dataMatrix, int numNodes, int matrixWidth, int numGenes
   char *prefix;
   char *somFileName;
   FILE *somFile;
-  char num[20];
+  char num[48];
   int i, j;
   int matrixOffset=numGenes*matrixWidth;
 
   prefix=GetFilePrefix(ifile);
 
-  sprintf(num, "_%d_%d.som", SOMdesign->x, SOMdesign->y);
+  snprintf(num, sizeof num, "_%d_%d.som", SOMdesign->x, SOMdesign->y);
 
   somFileName=malloc((strlen(prefix)+strlen(num)+1)*sizeof(char));
+  if (!somFileName) Error("Not enough memory for SOM filename");
 
   strcpy(somFileName, prefix);
 
@@ -988,7 +989,7 @@ void MakeSOMFileNames(char **fileNames, char *ifile, int numNodes, SOM *SOMdesig
 
   char* prefix;
   int i;
-  char num[20];
+  char num[48];
 
   prefix=GetFilePrefix(ifile);
 
@@ -999,7 +1000,7 @@ void MakeSOMFileNames(char **fileNames, char *ifile, int numNodes, SOM *SOMdesig
 
   for (i=0; i<numNodes; i++){
 
-    sprintf(num, "_%d_%d_som%d.txt", SOMdesign->x, SOMdesign->y, i);
+    snprintf(num, sizeof num, "_%d_%d_som%d.txt", SOMdesign->x, SOMdesign->y, i);
 
     fileNames[i+1]=malloc((strlen(prefix)+strlen(num)+1)*sizeof(char));
 
@@ -1088,6 +1089,9 @@ void PrintOneLine(clusterRec *cluster, int geneNumber, FILE *outfile, float *dat
 void AllocateTempMemory(int numInSOM, int numExperiments, float **tempMatrix, int *tempMatrixWidth, clusterRec *tempCluster){
 
   int count;
+  size_t rows=2*(size_t)numInSOM-1;
+  size_t width=gShouldClusterExperiments ? 2*(size_t)numExperiments-1 : (size_t)numExperiments;
+  if (rows>(size_t)INT_MAX/width) Error("Partition expression matrix is too large");
 
   /* first allocate memory for temporary data */
 
@@ -1113,13 +1117,8 @@ void AllocateTempMemory(int numInSOM, int numExperiments, float **tempMatrix, in
     }
   }
 
-  if (gShouldClusterExperiments){
-    *tempMatrix=malloc((2*numExperiments-1)*(2*tempCluster->numGenes-1)*sizeof(float));
-    *tempMatrixWidth=2*numExperiments-1;
-  }else{
-    *tempMatrix=malloc(numExperiments*(2*tempCluster->numGenes-1)*sizeof(float));
-    *tempMatrixWidth=numExperiments;
-  }
+  *tempMatrix=malloc(rows*width*sizeof(float));
+  *tempMatrixWidth=(int)width;
 
   if (*tempMatrix==NULL) Error("No memory available for dataMatrix");
 
@@ -1546,13 +1545,13 @@ void MakeKMeansFileNames(char **fileNames, char *ifile, int k){
 
   char* prefix;
   int i;
-  char num[20];
+  char num[48];
 
   prefix=GetFilePrefix(ifile);
 
   for (i=0; i<k; i++){
 
-    sprintf(num, "_%d_k%d.txt", k, i);
+    snprintf(num, sizeof num, "_%d_k%d.txt", k, i);
 
     fileNames[i]=malloc((strlen(prefix)+strlen(num)+1)*sizeof(char));
 

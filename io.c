@@ -10,15 +10,14 @@
  * returns a file handle for reading.
  */
 
-static int isdir(char *fname);
+static struct stat inputFile;
 
 FILE* OpenInFile(char *ifile){
 
   FILE *istream;
 
-  if (isdir(ifile)){
-    Error("\nThe supplied file is a directory.\n");
-  }
+  if (stat(ifile, &inputFile)!=0 || !S_ISREG(inputFile.st_mode))
+    Error("Expected a regular input file: %s", ifile);
   if ((istream = fopen(ifile, "rb")) == NULL){ /* Open the file OK? */
     Error("\nError opening input\n");		/* NO, say so */
   } /* end if */
@@ -26,21 +25,11 @@ FILE* OpenInFile(char *ifile){
   return (istream);
 }
 
-/*-------------------------------------------------------------------+
-  | Check if the given path is a directory. Return 1 if true,         |
-  | 0 if false, or -1 on error.                                       |
-  +-------------------------------------------------------------------*/
-static int isdir(char *fname){
-  struct stat st;
-
-  /* use stat(), not lstat(), if you want to follow links */
-  if (lstat(fname, &st) < 0) {
-    perror("stat");
-    return -1;
-  }
-
-  if ((st.st_mode & S_IFMT) == S_IFDIR) return 1;
-  return 0;
+static void CheckOutputPath(const char *path){
+  struct stat output;
+  if (stat(path, &output)==0 && inputFile.st_dev==output.st_dev &&
+      inputFile.st_ino==output.st_ino)
+    Error("Output would overwrite the input file: %s", path);
 }
 
 /*
@@ -146,6 +135,7 @@ FILE* OpenOutFile(char *ofile){
 
   FILE *ostream;
 
+  CheckOutputPath(ofile);
   if ((ostream = fopen(ofile, "w")) == NULL){ /* Open the file OK? */
     Error("\nError opening output file: %s\n", ofile);		/* NO, say so */
   } /* end if */
@@ -165,6 +155,7 @@ FILE* OpenForAppend(char *ofile){
 
   FILE *ostream;
 
+  CheckOutputPath(ofile);
   if ((ostream = fopen(ofile, "a")) == NULL){ /* Open the file OK? */
     Error("\nError opening output file: %s\n", ofile);		/* NO, say so */
   } /* end if */
@@ -415,6 +406,7 @@ float *ReadInData(FILE *istream, clusterRec *cluster, int numExperiments, float 
 void InitializeArray(nameRec *names){
   names->orf=NULL;
   names->name=NULL;
+  names->rowWeight=0;
   names->joined=0;
   names->numCorrelations=0;
   names->last=NULL;

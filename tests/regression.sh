@@ -22,6 +22,12 @@ reject -f bad.pcl
 printf 'ID\tNAME\tGWEIGHT\tExp\nEWEIGHT\t\t\t1\nG\t\t1\t2' >single.pcl
 "$binary" -f single.pcl >stdout.txt
 test "$(wc -l <single.cdt)" -eq 2
+cp single.pcl collision.cdt
+reject -f collision.cdt
+cmp single.pcl collision.cdt
+printf 'ID\tNAME\tGWEIGHT\tExp\r\nEWEIGHT\t\t\t1\r\nG1\t\t1\t2\r\nG2\t\t1\t2\r\n' >identical.pcl
+"$binary" -f identical.pcl -p 0 >stdout.txt
+awk -F '\t' 'NF != 4 || $4 != "0.000000" {exit 1} END {if (NR != 1) exit 1}' identical.gtr
 "$binary" -f input.pcl >stdout.txt
 cmp "$fixtures/top800CellcycleGenes.cdt" input.cdt
 awk -F '\t' '

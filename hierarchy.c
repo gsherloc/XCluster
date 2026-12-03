@@ -822,7 +822,8 @@ void PrintTreeFile(nodeRec *arrayRecArray, FILE *outFile, char type, int numNode
 
     }else{
 
-      fprintf(outFile, "%f\n", ((2*arrayRecArray[nodeCounter-1].joiningCorr)/max)-1);
+      fprintf(outFile, "%f\n", max!=0 ?
+          ((2*arrayRecArray[nodeCounter-1].joiningCorr)/max)-1 : 0.0);
 
     }
 
