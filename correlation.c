@@ -9,17 +9,60 @@ static float FinishPearson(float sum1, float sum2, float sum11, float sum22,
                           float sum12, float count, int centered){
   float norm;
   if (!count) return 0;
+  if (!isfinite(count)) return NAN;
   if (centered){
     float ave1=sum1/count, ave2=sum2/count;
     norm=sqrt((sum11 - 2 * ave1 * sum1 + count * ave1 * ave1)*
               (sum22 - 2 * ave2 * sum2 + count * ave2 * ave2));
+    if (!isfinite(norm)) return NAN;
     if (norm>0)
       return (sum12 - sum1 * ave2 - sum2 * ave1 + count * ave1 * ave2)/norm;
   }else{
     norm=sqrt(sum11*sum22);
+    if (!isfinite(norm)) return NAN;
     if (norm>0) return sum12/norm;
   }
   return -1;
+}
+
+static float WidePearson(const float *left, const float *right, const float *weights,
+                         const nameRec *genes, int length, int stride, int centered){
+  double leftMean=0, rightMean=0, totalWeight=0;
+  double leftSquares=0, rightSquares=0, products=0;
+  double leftOrigin=0, rightOrigin=0;
+  int index;
+  if (centered){
+    for (index=0; index<length; ++index){
+      double lhs=left[index*stride], rhs=right[index*stride];
+      if (lhs==NODATA || rhs==NODATA) continue;
+      double weight=weights ? weights[index] : genes[index].rowWeight;
+      if (!weight) continue;
+      if (!totalWeight){
+        leftOrigin=lhs;
+        rightOrigin=rhs;
+      }
+      leftMean+=weight*(lhs-leftOrigin);
+      rightMean+=weight*(rhs-rightOrigin);
+      totalWeight+=weight;
+    }
+    if (!totalWeight) return 0;
+    leftMean/=totalWeight;
+    rightMean/=totalWeight;
+  }
+  for (index=0; index<length; ++index){
+    double lhs=left[index*stride], rhs=right[index*stride];
+    if (lhs==NODATA || rhs==NODATA) continue;
+    double weight=weights ? weights[index] : genes[index].rowWeight;
+    lhs=(lhs-leftOrigin)-leftMean;
+    rhs=(rhs-rightOrigin)-rightMean;
+    leftSquares+=weight*lhs*lhs;
+    rightSquares+=weight*rhs*rhs;
+    products+=weight*lhs*rhs;
+    if (!centered) totalWeight+=weight;
+  }
+  if (!totalWeight) return 0;
+  if (!leftSquares || !rightSquares) return -1;
+  return (float)fmin(1, fmax(-1, products/sqrt(leftSquares*rightSquares)));
 }
 
 static float UncenteredGeneScore(const float *left, const float *right,
@@ -37,7 +80,9 @@ static float UncenteredGeneScore(const float *left, const float *right,
       totalWeight+=weight;
     }
   }
-  return FinishPearson(0, 0, leftSquares, rightSquares, products, totalWeight, 0);
+  float score=FinishPearson(0, 0, leftSquares, rightSquares, products, totalWeight, 0);
+  if (isfinite(score)) return score;
+  return WidePearson(left, right, weights, NULL, columns, 1, 0);
 }
 
 static float EuclideanScore(int left, int right, const float *matrix, int experiments,
@@ -111,9 +156,12 @@ int ScoreFourGenes(const float *left, const float *right, int columns, int strid
     sum12+=weightedLeft*rhs;
     count+=weight;
   }
-  for (lane=0; lane<4; ++lane)
+  for (lane=0; lane<4; ++lane){
     scores[lane]=FinishPearson(sum1[lane], sum2[lane], sum11[lane], sum22[lane],
                                sum12[lane], count[lane], kgCentered);
+    if (!isfinite(scores[lane]))
+      scores[lane]=WidePearson(left, right+lane*stride, weights, NULL, columns, 1, kgCentered);
+  }
   return 1;
 #else
   (void)left;
@@ -194,6 +242,12 @@ int ScoreFourGenes(const float *left, const float *right, int columns, int strid
        }
      }
 
-     return FinishPearson(Sum1, Sum2, Sum11, Sum22, Sum12, Count,
-                          type=='G' ? kgCentered : keCentered);
+   int centered=type=='G' ? kgCentered : keCentered;
+   float score=FinishPearson(Sum1, Sum2, Sum11, Sum22, Sum12, Count, centered);
+   if (isfinite(score)) return score;
+   if (type=='G')
+     return WidePearson(dataMatrix+geneCounter*matrixWidth, dataMatrix+comparedToCounter*matrixWidth,
+         eWeights, NULL, numExperiments, 1, centered);
+   return WidePearson(dataMatrix+geneCounter, dataMatrix+comparedToCounter,
+       NULL, cluster->genes, numGenes, matrixWidth, centered);
  }

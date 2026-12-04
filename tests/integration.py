@@ -173,6 +173,33 @@ class ClusterIntegration(unittest.TestCase):
                 self.assertEqual(float(joins[1][-1]), -17)
                 self.assert_exhaustive_merges(rows, [1, 1], "euclidean", prefix, joins)
 
+    def test_pearson_overflow_uses_wide_scores(self):
+        rows = [[1, 2, 7], [3, 4, 2], [4, -1, -2], [-2, 6, 1], [0, 3, 1]]
+        for scale, weight in ((1e10, 1), (1e20, 1), (1e20, 2e38)):
+            with self.subTest(scale=scale, weight=weight):
+                scaled = [[value*scale for value in row] for row in rows]
+                gene_weights = [weight] * len(rows)
+                experiment_weights = [weight] * len(rows[0])
+                path = self.write_pcl(scaled, experiment_weights, gene_weights)
+                for metric, mode in (("uncentered", 1), ("centered", 2)):
+                    with self.subTest(metric=metric):
+                        options = ["-f", path, "-g", mode, "-e", mode]
+                        self.run_cluster(*options)
+                        self.run_cluster(*options, "-u", "simd", "-v", 1)
+                        for vectors, weights, prefix, suffix in (
+                            (rows, experiment_weights, "GENE", "gtr"),
+                            (list(zip(*rows)), gene_weights, "ARRY", "atr"),
+                        ):
+                            leaves = {f"{prefix}{index}X" for index in range(len(vectors))}
+                            joins = self.assert_tree(f"input.{suffix}", leaves)
+                            self.assert_exhaustive_merges(vectors, weights, metric, prefix, joins)
+                            self.assertEqual(self.read_table(f"simd.{suffix}"), joins)
+
+    def test_out_of_range_centroid_fails_cleanly(self):
+        path = self.write_pcl([[2e38, 1], [2e38, 1]])
+        result = self.run_cluster("-f", path, success=False)
+        self.assertIn("Centroid sum exceeded the floating-point range", result.stderr)
+
     def test_weighted_gene_correlation(self):
         cases = [
             ([1, None, -3, 4, 8], [2, 20, -1, -5, None], [1, 1, 0.5, 3, 1]),

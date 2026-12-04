@@ -442,23 +442,21 @@ void ClusterNodes(clusterRec *cluster, float *dataMatrix, int numExperiments, fl
 
 void FindMaxCorrelation(clusterRec *cluster, int *node1, int *node2, int nodeCounter, int maxNumber){
 
-  int count;
+  int count, bestLeft=-1, bestRight=-1;
   double max=-DBL_MAX;
 
   for (count=0; count<maxNumber+nodeCounter-2; count++){
 
-    if (!(cluster->genes[count].joined)){
-
-      if (cluster->genes[count].first->corr>max){
-
-	max=cluster->genes[count].first->corr;
-	*node1=count;
-	*node2=cluster->genes[count].first->ORFnumber;
-
-      }
-
+    const correlationRec *candidate=cluster->genes[count].first;
+    if (!cluster->genes[count].joined && candidate && isfinite(candidate->corr) && candidate->corr>max){
+      max=candidate->corr;
+      bestLeft=count;
+      bestRight=candidate->ORFnumber;
     }
   }
+  if (bestLeft<0) Error("No finite score found for merge %d", nodeCounter);
+  *node1=bestLeft;
+  *node2=bestRight;
 }
 
 /* Function: JoinNodes
@@ -521,12 +519,14 @@ void JoinNodes(int node1, int node2, int numExperiments, float *dataMatrix, clus
   /* and then calculate the profile for the new node	*/
   for (dataPoint=0; dataPoint<numDataPoints; dataPoint++){
     if (recArray[nodeCounter-1].dataWeights[dataPoint]){
+      float average=recArray[nodeCounter-1].summedData[dataPoint]/recArray[nodeCounter-1].dataWeights[dataPoint];
+      if (!isfinite(average)) Error("Centroid sum exceeded the floating-point range at merge %d", nodeCounter);
       switch (type){
       case 'G':
-	dataMatrix[(maxNumber+nodeCounter-1)*matrixWidth+dataPoint]=recArray[nodeCounter-1].summedData[dataPoint]/recArray[nodeCounter-1].dataWeights[dataPoint];
+	dataMatrix[(maxNumber+nodeCounter-1)*matrixWidth+dataPoint]=average;
 	break;
       case 'E':
-	dataMatrix[dataPoint*matrixWidth+nodeCounter-1+maxNumber]=recArray[nodeCounter-1].summedData[dataPoint]/recArray[nodeCounter-1].dataWeights[dataPoint];
+	dataMatrix[dataPoint*matrixWidth+nodeCounter-1+maxNumber]=average;
 	break;
       }
     }else{
