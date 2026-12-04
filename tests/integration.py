@@ -475,19 +475,22 @@ class ClusterIntegration(unittest.TestCase):
         rows = [[generator.randrange(-12, 13) if generator.randrange(7) else None
                  for _ in range(174)] for _ in range(500)]
         rows[-3:] = [rows[index][:] for index in range(3)]
+        rows[123] = [value*1e15 if value is not None else None for value in rows[123]]
         path = self.write_pcl(rows, experiment_weights=[0.5, 1, 2] * 58,
                               gene_weights=[0.5, 1.5] * 250)
         for flags in (["--genes", "centered", "--experiments", "centered"],
                       ["--metric", "euclidean", "--experiments", "uncentered"]):
             with self.subTest(flags=flags):
                 self.run_cluster(path, "-j", 4, "-v", 1, "-u", "serial", *flags)
-                self.run_cluster(path, "-j", 4, "-v", 1, "-u", "parallel",
-                                 "--merge-threads", 4, *flags)
-                for suffix in ("atr", "cdt", "gtr"):
-                    self.assertEqual(
-                        (self.directory / f"parallel.{suffix}").read_bytes(),
-                        (self.directory / f"serial.{suffix}").read_bytes(),
-                    )
+                for merge_simd in ("off", "on"):
+                    with self.subTest(merge_simd=merge_simd):
+                        self.run_cluster(path, "-j", 4, "-v", 1, "-u", "parallel",
+                                         "--merge-threads", 4, "--merge-simd", merge_simd, *flags)
+                        for suffix in ("atr", "cdt", "gtr"):
+                            self.assertEqual(
+                                (self.directory / f"parallel.{suffix}").read_bytes(),
+                                (self.directory / f"serial.{suffix}").read_bytes(),
+                            )
 
     def test_invalid_arguments_and_input(self):
         self.assertIn("Usage:", self.run_cluster("--help").stdout)
@@ -537,6 +540,7 @@ class ClusterIntegration(unittest.TestCase):
             (["--som", "--kmeans", 2], "Choose either --som or --kmeans"),
             (["--kmeans", 2, "--seed=-1"], "Invalid value"),
             (["--force=yes"], "does not take a value"),
+            (["--merge-simd", "on"], "requires at least two merge threads"),
             (["--input", "other.pcl"], "just one input file"),
         ):
             with self.subTest(flags=flags):

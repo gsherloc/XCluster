@@ -130,9 +130,9 @@ float *CalculateDensityWeights(clusterRec *cluster, float *matrix, int experimen
   return result;
 }
 
-int ScoreFourGenes(const float *left, const float *right, int columns, int stride,
-                   const float *weights, float scores[4]){
 #if defined(__aarch64__) && defined(__ARM_NEON)
+static inline void ScoreFourPearson(const float *fixed, const float *const group[4],
+    bool fixedIsRight, int columns, const float *weights, float scores[4]){
   const float32x4_t zero=vdupq_n_f32(0);
   const uint32x4_t missing=vdupq_n_u32(MISSING_VALUE_BITS);
   float32x4_t sum1=zero, sum2=zero, sum11=zero, sum22=zero, sum12=zero, count=zero;
@@ -140,12 +140,14 @@ int ScoreFourGenes(const float *left, const float *right, int columns, int strid
   for (column=0; column<columns; ++column){
     float32x4_t lhs, rhs, weight, weightedLeft, weightedRight;
     uint32x4_t valid;
-    if (IsMissingValue(left[column])) continue;
-    rhs=(float32x4_t){right[column], right[stride+column],
-                    right[2*stride+column], right[3*stride+column]};
-    valid=vmvnq_u32(vceqq_u32(vreinterpretq_u32_f32(rhs), missing));
-    lhs=vbslq_f32(valid, vdupq_n_f32(left[column]), zero);
-    rhs=vbslq_f32(valid, rhs, zero);
+    float fixedValue=fixed[column];
+    if (IsMissingValue(fixedValue)) continue;
+    float32x4_t values={group[0][column], group[1][column], group[2][column], group[3][column]};
+    valid=vmvnq_u32(vceqq_u32(vreinterpretq_u32_f32(values), missing));
+    float32x4_t common=vbslq_f32(valid, vdupq_n_f32(fixedValue), zero);
+    values=vbslq_f32(valid, values, zero);
+    lhs=fixedIsRight ? values : common;
+    rhs=fixedIsRight ? common : values;
     weight=vbslq_f32(valid, vdupq_n_f32(weights[column]), zero);
     weightedLeft=weight*lhs;
     weightedRight=weight*rhs;
@@ -160,14 +162,42 @@ int ScoreFourGenes(const float *left, const float *right, int columns, int strid
     scores[lane]=FinishPearson(sum1[lane], sum2[lane], sum11[lane], sum22[lane],
                                sum12[lane], count[lane], kgCentered);
     if (!isfinite(scores[lane]))
-      scores[lane]=WidePearson(left, right+lane*stride, weights, NULL, columns, 1, kgCentered);
+      scores[lane]=WidePearson(fixedIsRight ? group[lane] : fixed,
+          fixedIsRight ? fixed : group[lane], weights, NULL, columns, 1, kgCentered);
   }
+}
+#endif
+
+int ScoreFourGenes(const float *left, const float *right, int columns, int stride,
+                   const float *weights, float scores[4]){
+#if defined(__aarch64__) && defined(__ARM_NEON)
+  const float *group[4]={right, right+stride, right+2*stride, right+3*stride};
+  ScoreFourPearson(left, group, false, columns, weights, scores);
   return 1;
 #else
   (void)left;
   (void)right;
   (void)columns;
   (void)stride;
+  (void)weights;
+  (void)scores;
+  return 0;
+#endif
+}
+
+int ScoreFourGenesAgainstCentroid(const float *matrix, int stride, const int genes[4],
+    const float *centroid, int columns, const float *weights, float scores[4]){
+#if defined(__aarch64__) && defined(__ARM_NEON)
+  const float *group[4]={matrix+genes[0]*stride, matrix+genes[1]*stride,
+                        matrix+genes[2]*stride, matrix+genes[3]*stride};
+  ScoreFourPearson(centroid, group, true, columns, weights, scores);
+  return 1;
+#else
+  (void)matrix;
+  (void)stride;
+  (void)genes;
+  (void)centroid;
+  (void)columns;
   (void)weights;
   (void)scores;
   return 0;

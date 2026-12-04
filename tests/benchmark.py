@@ -40,6 +40,8 @@ def main():
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--merge-threads", type=int, help="Compare serial merges with this many merge workers")
+    parser.add_argument("--merge-simd", action="store_true",
+                        help="Compare scalar and NEON scoring with the specified merge workers")
     args = parser.parse_args()
     if args.rows < 2 or args.repeats < 1 or not 1 <= args.workers <= 64:
         parser.error("Require at least two rows, one repeat and 1–64 workers")
@@ -47,6 +49,8 @@ def main():
         parser.error("Choose either --reference or --legacy")
     if args.merge_threads is not None and (args.legacy or not 2 <= args.merge_threads <= 64):
         parser.error("--merge-threads requires 2–64 workers and cannot be used with --legacy")
+    if args.merge_simd and args.merge_threads is None:
+        parser.error("--merge-simd requires --merge-threads")
     binary = args.binary.resolve()
     workers = str(args.workers)
     modes = [
@@ -55,7 +59,16 @@ def main():
         ("simd", binary, ["-v", "1"]),
         ("combined", binary, ["-j", workers, "-v", "1"]),
     ]
-    if args.merge_threads is not None:
+    if args.merge_simd:
+        options = ["-j", workers, "-v", "1", "--merge-threads", str(args.merge_threads)]
+        modes = [
+            ("scalar-merge", binary, options),
+            ("neon-merge", binary, [*options, "--merge-simd", "on"]),
+        ]
+        if args.reference:
+            modes.insert(0, ("reference", args.reference.resolve(), options))
+        comparison = "reference" if args.reference else "scalar-merge"
+    elif args.merge_threads is not None:
         options = ["-j", workers, "-v", "1"]
         modes = [
             ("serial-merge", binary, options),

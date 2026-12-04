@@ -4,7 +4,8 @@
 #include <limits.h>
 
 enum {
-  OPT_LOG2=256, OPT_SOM, OPT_SEED, OPT_FORCE, OPT_WEIGHT_GENES, OPT_WEIGHT_EXPERIMENTS, OPT_MERGE_THREADS
+  OPT_LOG2=256, OPT_SOM, OPT_SEED, OPT_FORCE, OPT_WEIGHT_GENES, OPT_WEIGHT_EXPERIMENTS,
+  OPT_MERGE_THREADS, OPT_MERGE_SIMD
 };
 
 static const struct {
@@ -16,6 +17,7 @@ static const struct {
   {"som-height", 'y'}, {"kmeans", 'k'}, {"seed", OPT_SEED},
   {"output-stem", 'u'}, {"threads", 'j'}, {"simd", 'v'}, {"force", OPT_FORCE},
   {"merge-threads", OPT_MERGE_THREADS},
+  {"merge-simd", OPT_MERGE_SIMD},
   {"weight-genes", OPT_WEIGHT_GENES}, {"weight-experiments", OPT_WEIGHT_EXPERIMENTS}
 };
 
@@ -41,6 +43,7 @@ static void PrintHelp(FILE *stream){
     "  --force                               Replace existing output files\n"
     "  -j, --threads N                       Initial pair-scoring workers (1-64, default 1)\n"
     "  --merge-threads N                     Score new tree nodes in parallel (1-64, default 1)\n"
+    "  --merge-simd on|off                   Use ARM64 NEON in gene merge workers (default off)\n"
     "  --simd on|off                          ARM64 gene acceleration (default off)\n"
     "                                         Other platforms use scalar scoring\n"
     "  -h, --help                            Show this help\n\n"
@@ -163,6 +166,7 @@ char *ParseOptions(int argc, char **argv, RunOptions *options){
     case 'r': gRandomize=(int)OptionNumber(argument, value, 0, 1); randomizeSet=1; break;
     case 'j': gThreads=(int)OptionNumber(argument, value, 1, 64); break;
     case OPT_MERGE_THREADS: gMergeThreads=(int)OptionNumber(argument, value, 1, 64); break;
+    case OPT_MERGE_SIMD: gMergeSimd=OptionChoice(argument, value, toggle, 2); break;
     case 'v':
       gSimd=longForm ? OptionChoice(argument, value, toggle, 2) : (int)OptionNumber(argument, value, 0, 1);
       break;
@@ -188,6 +192,7 @@ char *ParseOptions(int argc, char **argv, RunOptions *options){
     }
   }
   if (!input) Error("Specify an input file. See --help.");
+  if (gMergeSimd && gMergeThreads<2) Error("--merge-simd on requires at least two merge threads");
   if (som && centroids) Error("Choose either --som or --kmeans");
   if (dimensionsSet && !som) Error("SOM dimensions require --som");
   if (gHasSeed && randomizeSet) Error("Choose either --seed or -r");

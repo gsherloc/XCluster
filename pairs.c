@@ -166,6 +166,13 @@ static void ScoreMergeRange(MergeWorkers *pool, int worker){
   int totalWorkers=pool->background+1;
   int index=(int)((int64_t)pool->count*worker/totalWorkers);
   int end=(int)((int64_t)pool->count*(worker+1)/totalWorkers);
+  if (gMergeSimd && pool->type=='G' && gUsePearson){
+    const float *centroid=pool->matrix+pool->newNode*pool->width;
+    while (end-index>=4 && ScoreFourGenesAgainstCentroid(pool->matrix, pool->width,
+        pool->partners+index, centroid, pool->experiments, pool->weights, pool->scores+index)){
+      index+=4;
+    }
+  }
   for (; index<end; ++index)
     pool->scores[index]=CalculateCorrelation(pool->partners[index], pool->newNode,
         pool->matrix, pool->experiments, pool->weights, pool->type,

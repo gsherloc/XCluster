@@ -132,6 +132,7 @@ extern const char* gPrefix;
 extern int  gUID;
 extern int gThreads;
 extern int gMergeThreads;
+extern int gMergeSimd;
 extern int gSimd;
 extern int gForce;
 extern int gHasSeed;
@@ -193,6 +194,8 @@ float	CalculateCorrelation(int geneCounter, int comparedToCounter, float *dataMa
 void	CheckToInsert(clusterRec *cluster, int geneCounter, int comparedToCounter, float pearsonCorrelation);
 int ScoreFourGenes(const float *left, const float *right, int columns, int stride,
                    const float *weights, float scores[4]);
+int ScoreFourGenesAgainstCentroid(const float *matrix, int stride, const int genes[4],
+    const float *centroid, int columns, const float *weights, float scores[4]);
 float *CalculateDensityWeights(clusterRec *cluster, float *matrix, int experiments,
     float *weights, int width, char type, double cutoff, double exponent);
 void	InsertSorted(correlationRec **list, correlationRec *newOne);

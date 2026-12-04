@@ -30,6 +30,7 @@ const char* gPrefix; /* if they want to pass in a unique identifier, as oppposed
 int  gUID=0; /* whether they passed in a unique identifier */
 int gThreads=1;
 int gMergeThreads=1;
+int gMergeSimd=0;
 int gSimd=0;
 int gForce=0;
 int gHasSeed=0;

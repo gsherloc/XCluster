@@ -19,7 +19,9 @@ K-means repopulates empty clusters by moving a poorly matched member from a clus
 
 Use `-j N` to opt into parallel scoring of the initial pair sweep. Workers share a bounded 1 MiB score buffer, and the main thread inserts scores into the cache in legacy pair order. Use `-v 1` to opt into ARM64 NEON for initial gene correlations. Each lane scores a different pair, with accumulations in experiment order. Other architectures, experiment correlations, Euclidean similarity and groups of fewer than four scores use the scalar path.
 
-`--merge-threads N` separately opts into scoring a new centroid against the remaining profiles in parallel. A worker pool is reused for each clustered axis, with one thread by default. Merge selection, centroid construction, cache insertion and refills stay serial. Workers calculate the same scalar scores as the serial merge path, and the main thread applies them in the same order. The code uses linear scratch storage for the scores and switches back to serial scoring for small rounds.
+`--merge-threads N` separately opts into scoring a new centroid against the remaining profiles in parallel. A worker pool is reused for each clustered axis, with one thread by default. Merge selection, centroid construction, cache insertion and refills stay serial. The main thread applies the scores in the same order as the serial path. The code uses linear scratch storage for the scores and switches back to serial scoring for small rounds.
+
+Use `--merge-simd on` with `--merge-threads N` to opt into ARM64 NEON for Pearson gene scores inside those merge workers. Each lane compares a different surviving gene or centroid with the newly formed centroid. Each pair keeps its scalar operand and accumulation order. Experiment merges, Euclidean scoring, small rounds, cache refills and unsupported platforms use scalar scoring.
 
 ## Weighting
 
@@ -126,6 +128,15 @@ The merge profiler also reports time spent dispatching and scoring new centroids
 A local prototype reused the existing merge-worker pool for sufficiently large refills and kept serial cache insertion in the original order. It used a separate partner/score buffer so refill scoring could run while the main thread was replaying a new-centroid batch. The extra buffers take eight bytes per profile on the tested build, about 48 KiB on Gasch. One peak-resident-memory check increased by 96 KiB from about 14.9 MiB.
 
 Five alternating measurements after warm-up reduced median Gasch merge time from 2.192 s to 1.802 s (18%) and total runtime from 2.895 s to 2.506 s (13%). The sample's median merge time was 32.7 ms in both builds. CDT and GTR matched byte for byte on both datasets. The prototype was evaluated separately. Refills in the standard build still run serially.
+
+### SIMD in merge workers
+
+On Gasch, with four threads for each phase and initial NEON enabled, five measured runs after warm-up compared scalar and NEON scoring in the same merge worker pool. Median merge time dropped from **2.280 s to 1.709 s** (25%), and total time dropped from **3.006 s to 2.431 s** (19%). The supplied 800-gene sample changed from 33 ms to 31 ms in the merge phase across three measured runs. The CDT and GTR were byte-identical on both datasets, including against the preceding build (`de6b255`).
+
+```sh
+./cluster gasch.pcl --threads 4 --simd on --merge-threads 4 --merge-simd on --output-stem vector
+python3 tests/benchmark.py --input gasch.pcl --merge-threads 4 --merge-simd --repeats 5
+```
 
 ## License
 
