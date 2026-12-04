@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <math.h>
 #include <float.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 #include <stdarg.h>
@@ -39,6 +40,18 @@ static inline int IsMissingValue(float value){
   uint32_t bits;
   memcpy(&bits, &value, sizeof bits);
   return bits==MISSING_VALUE_BITS;
+}
+
+static inline bool SizeAdd(size_t left, size_t right, size_t *result){
+  if (right>SIZE_MAX-left) return false;
+  *result=left+right;
+  return true;
+}
+
+static inline bool SizeMultiply(size_t left, size_t right, size_t *result){
+  if (left && right>SIZE_MAX/left) return false;
+  *result=left*right;
+  return true;
 }
 
 /************************************************ structs that are used to store data structures *****/
@@ -80,15 +93,15 @@ typedef struct correlationRec{
 /* The nodeRec allows a binary tree to be built that represents the cluster
  * itself.  The nodeRec simply stores the correlation with which two nodes/genes
  * are joined, and pointers to nodes to the left and right nodeRecs.  At the 
- * leaves, these pointers will be NULL.  Thus this allows the value in the stored
- * float to correspond to a particular gene instead.  The nodeRec struct is used for
- * clustering both genes and experiments, though the memory itself is not reused.
+ * leaves, these pointers will be NULL and leafIndex identifies an input item.
+ * joiningCorr holds a score only for internal nodes.
  */
 
 typedef struct nodeRec{
   float *summedData;
   float *dataWeights;
   float joiningCorr;
+  int leafIndex;
   struct nodeRec *left;
   struct nodeRec *right;
 } nodeRec;
@@ -132,6 +145,9 @@ char	*GetFilePrefix(char *ifile);
 
 
 void	GetDataSize(FILE *istream, int *numExperiments, int *numLines);
+void *AllocateArray(size_t count, size_t itemSize, const char *purpose);
+float *AllocateExpressionMatrix(size_t rows, size_t width);
+nameRec *AllocateNameRecords(size_t count);
 void	DoMemoryAllocation(float **eWeights, int numExperiments, char ***experimentNames,
 			   clusterRec *cluster, float **dataMatrix, int *matrixWidth, int x, int y);
 
@@ -201,7 +217,10 @@ void 	PrintLeaves(nodeRec *tree, int numExperiments, float *dataMatrix, clusterR
 		    int * experimentOrder, int matrixWidth);
 void 	PrintLeaf(int correlation, int numExperiments, float *dataMatrix, clusterRec *cluster, FILE *outfile, 
 		  int * experimentOrder, int matrixWidth);
-void 	Error(char *msg, ...);
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((format(printf, 1, 2)))
+#endif
+_Noreturn void Error(const char *msg, ...);
 void 	FreeNodeRecArray(nodeRec *nodeRecArray, int numLines);
 void 	ClusterExperiments(clusterRec *cluster, float *dataMatrix, int numExperiments, float *eWeights, 
 			   nodeRec* arrayRecArray, char *atrFileName, int matrixWidth);

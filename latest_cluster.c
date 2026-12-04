@@ -129,7 +129,7 @@ int main(int argc, char *argv[]){
  * This code was taken from Eric Roberts' "The Art and Science of C".
  */
 
-void Error(char *msg, ...){
+_Noreturn void Error(const char *msg, ...){
 
   va_list args;
   

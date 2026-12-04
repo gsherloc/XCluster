@@ -241,65 +241,50 @@ void GetDataSize(FILE *istream, int *numExperiments, int *numLines){
  * including the dataMatrix, the experiment names, and the nameRecs.
  */
 
+void *AllocateArray(size_t count, size_t itemSize, const char *purpose){
+  size_t bytes;
+  if (!SizeMultiply(count, itemSize, &bytes)) Error("Allocation is too large: %s", purpose);
+  void *array=malloc(bytes);
+  if (!array) Error("Not enough memory for %s", purpose);
+  return array;
+}
+
+float *AllocateExpressionMatrix(size_t rows, size_t width){
+  size_t cells;
+  if (!SizeMultiply(rows, width, &cells) || cells>INT_MAX)
+    Error("Expression matrix is too large");
+  return AllocateArray(cells, sizeof(float), "expression matrix");
+}
+
+nameRec *AllocateNameRecords(size_t count){
+  nameRec *records=AllocateArray(count, sizeof *records, "name records");
+  size_t index;
+  for (index=0; index<count; ++index) InitializeArray(&records[index]);
+  return records;
+}
+
 void DoMemoryAllocation(float **eWeights, int numExperiments, char ***experimentNames,
 			clusterRec *cluster, float **dataMatrix, int *matrixWidth, int x, int y){
 
-  nameRec *namePtr;
-  size_t rows, width;
-  width=(!gPartition && gShouldClusterExperiments) ? 2*(size_t)numExperiments-1 : (size_t)numExperiments;
-  if (!gPartition) rows=2*(size_t)cluster->numGenes-1;
-  else if (gPartition==1) rows=(size_t)cluster->numGenes+(size_t)x*y+1;
-  else rows=(size_t)cluster->numGenes+x;
-  if (rows>(size_t)INT_MAX/width) Error("Expression matrix is too large");
-
-  *eWeights=malloc(numExperiments*sizeof(float));
-  if (*eWeights==NULL) Error("Not enough memory available for eWeights");
-
-  *experimentNames=malloc(numExperiments*sizeof(char*));
-  if (*experimentNames==NULL) Error ("No memory available for experimentNames");
-
+  size_t rows=(size_t)cluster->numGenes;
+  bool clusterArrays=!gPartition && gShouldClusterExperiments;
+  size_t width=clusterArrays ? 2*(size_t)numExperiments-1 : (size_t)numExperiments;
+  size_t nameCount=rows;
   if (!gPartition){
-
-    if (numExperiments >cluster->numGenes && gShouldClusterExperiments){
-      (*cluster).genes=malloc((2*(numExperiments)-1) * (sizeof(nameRec)));/* allocate the memory for the name records */
-    }else{
-      (*cluster).genes=malloc((2*(cluster->numGenes)-1) * (sizeof(nameRec)));/* allocate the memory for the name records */
-    }
-
+    rows=2*rows-1;
+    nameCount=clusterArrays && width>rows ? width : rows;
   }else{
-
-    (*cluster).genes=malloc(cluster->numGenes * (sizeof(nameRec))); /* allocate the memory for the name records */
-
+    size_t extraRows=(size_t)x;
+    if (gPartition==1 &&
+        (!SizeMultiply(extraRows, (size_t)y, &extraRows) || !SizeAdd(extraRows, 1, &extraRows)))
+      Error("SOM dimensions are too large");
+    if (!SizeAdd(rows, extraRows, &rows)) Error("Expression matrix is too large");
   }
-
-  if ((*cluster).genes==NULL) Error("No memory available for nameRecs");
-
-  /* now initialize the genes array */
-
-  if (!gPartition){
-    if (numExperiments >cluster->numGenes && gShouldClusterExperiments){
-      for (namePtr=&(cluster->genes[0]); namePtr<&(cluster->genes[2*numExperiments-1]); namePtr++){
-	InitializeArray(namePtr);
-      }
-    }else{
-      for (namePtr=&(cluster->genes[0]); namePtr<&(cluster->genes[2*cluster->numGenes-1]); namePtr++){
-	InitializeArray(namePtr);
-      }
-    }
-  }else{
-    for (namePtr=&(cluster->genes[0]); namePtr<&(cluster->genes[cluster->numGenes]); namePtr++){
-      InitializeArray(namePtr);
-    }
-  }
-
-  /* allocate enough memory in dataMatrix to allow
-   * experiments to be clustered, only if they've asked to.
-   */
-
+  *dataMatrix=AllocateExpressionMatrix(rows, width);
   *matrixWidth=(int)width;
-  *dataMatrix=malloc(rows*width*sizeof(float));
-
-  if (*dataMatrix==NULL) Error("No memory available for dataMatrix");
+  *eWeights=AllocateArray((size_t)numExperiments, sizeof **eWeights, "experiment weights");
+  *experimentNames=AllocateArray((size_t)numExperiments, sizeof **experimentNames, "experiment names");
+  cluster->genes=AllocateNameRecords(nameCount);
 
 }
 
@@ -397,6 +382,8 @@ float *ReadInData(FILE *istream, clusterRec *cluster, int numExperiments, float 
       switch (++currCol){
       case 1:
 	if (strcmp(buffer, "EWEIGHT")) Error("The second line does not begin with EWEIGHT.");
+	letter=0;
+	break;
       case 2:
       case 3:
 	letter=0;
@@ -689,7 +676,7 @@ void PrintExperimentWeights(FILE *outfile, int numExperiments,
 void PrintLeaves(nodeRec *tree, int numExperiments, float *dataMatrix, clusterRec *cluster, FILE *outfile, int * experimentOrder, int matrixWidth){
 
   if(IsLeaf(tree)){
-    PrintLeaf(tree->joiningCorr, numExperiments, dataMatrix, cluster, outfile, experimentOrder, matrixWidth);
+    PrintLeaf(tree->leafIndex, numExperiments, dataMatrix, cluster, outfile, experimentOrder, matrixWidth);
   }else{
     PrintLeaves(tree->right, numExperiments, dataMatrix, cluster, outfile,  experimentOrder, matrixWidth);
     PrintLeaves(tree->left, numExperiments, dataMatrix, cluster, outfile,  experimentOrder, matrixWidth);
@@ -699,7 +686,7 @@ void PrintLeaves(nodeRec *tree, int numExperiments, float *dataMatrix, clusterRe
 
 /*
  * Function: PrintLeaf
- * Usage: PrintLeaf(tree->joiningCorr, numExperiments, dataMatrix, cluster, outfile,  experimentOrder)
+ * Usage: PrintLeaf(tree->leafIndex, numExperiments, dataMatrix, cluster, outfile,  experimentOrder)
  * ----------------------------------------------------------------------------
  * This function prints out the gene number, the orf and SGD name, the row weight,
  * and then the experimental

@@ -479,6 +479,8 @@ class ClusterIntegration(unittest.TestCase):
                         ["--weight-experiments", 1], ["--weight-experiments", 1, -1]):
             with self.subTest(options=options):
                 self.run_cluster("-f", path, *options, success=False)
+        huge_matrix = self.run_cluster("-f", path, "--som", "--som-width", 2147483647, success=False)
+        self.assertIn("Expression matrix is too large", huge_matrix.stderr)
         header = b"ID\tName\tGWEIGHT\tE0\tE1\n"
         weights = b"EWEIGHT\t\t\t1\t1\n"
         for malformed in (b"", header, header + weights, header + weights + b"\t\t1\t2\t3\n",

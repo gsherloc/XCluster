@@ -194,14 +194,12 @@ float *FilterData(float *dataMatrix, clusterRec *cluster, int numExperiments, in
 
   /* otherwise need to set up new matrix with the filtered data */
 
-  filteredData=malloc((numGoodGenes+numNodes+1)*numExperiments*sizeof(float));
-  if (filteredData==NULL) Error("Not enough memory for filtered Data array");
+  size_t filteredRows;
+  if (!SizeAdd((size_t)numGoodGenes, (size_t)numNodes, &filteredRows) ||
+      !SizeAdd(filteredRows, 1, &filteredRows)) Error("Filtered expression matrix is too large");
+  filteredData=AllocateExpressionMatrix(filteredRows, (size_t)numExperiments);
 
-  filteredNameRecs=malloc(numGoodGenes*sizeof(nameRec));
-  if (filteredNameRecs==NULL) Error("Not enough memory for filteredNameRecs");
-  for(filteredGene=0; filteredGene<numGoodGenes; filteredGene++){
-    InitializeArray(&filteredNameRecs[filteredGene]);
-  }
+  filteredNameRecs=AllocateNameRecords((size_t)numGoodGenes);
 
   prefix=GetFilePrefix(ifile);
 
@@ -370,7 +368,8 @@ void OrganizeSOM(clusterRec* cluster, SOM *SOMdesign, float *dataMatrix, float *
 
   numNodes=SOMdesign->x * SOMdesign->y;
   numIterations=SOMdesign->iterations;
-  totalDist=(float)sqrt(SOMdesign->x*SOMdesign->x + (SOMdesign->y-1)*(SOMdesign->y-1)); /* distance from origin to furthest corner of last node */
+  double width=SOMdesign->x, height=SOMdesign->y-1;
+  totalDist=(float)sqrt(width*width+height*height);
 
 
   randomOrder=MakeRandomOrder(cluster->numGenes);
@@ -648,7 +647,8 @@ void AdjustNodes(int bestNode, SOM *SOMdesign, int iteration, int numNodes, int 
 
     /* calculate Euclidean distance between current node and best node in 2D space */
 
-    nodeDist=sqrt((xi - xj)*(xi-xj) + (yi - yj)*(yi-yj));
+    double dx=(double)xi-xj, dy=(double)yi-yj;
+    nodeDist=(float)sqrt(dx*dx+dy*dy);
 
     if (nodeDist< dist) { /* if it's closer than a certain distance */
 
@@ -1078,39 +1078,12 @@ void PrintOneLine(clusterRec *cluster, int geneNumber, FILE *outfile, float *dat
 
 void AllocateTempMemory(int numInSOM, int numExperiments, float **tempMatrix, int *tempMatrixWidth, clusterRec *tempCluster){
 
-  int count;
   size_t rows=2*(size_t)numInSOM-1;
   size_t width=gShouldClusterExperiments ? 2*(size_t)numExperiments-1 : (size_t)numExperiments;
-  if (rows>(size_t)INT_MAX/width) Error("Partition expression matrix is too large");
-
-  /* first allocate memory for temporary data */
-
-  tempCluster->numGenes=numInSOM; /* put these in experiment to cut down on number of arguments that need passing */
-
-  if (numExperiments >tempCluster->numGenes && gShouldClusterExperiments){
-    (*tempCluster).genes=malloc((2*(numExperiments)-1) * (sizeof(nameRec)));/* allocate the memory for the name records */
-  }else{
-    (*tempCluster).genes=malloc((2*(tempCluster->numGenes)-1) * (sizeof(nameRec)));/* allocate the memory for the name records */
-  }
-
-  if ((*tempCluster).genes==NULL) Error("No memory available for nameRecs");
-
-  /* now initialize the genes array */
-
-  if (numExperiments >tempCluster->numGenes && gShouldClusterExperiments){
-    for (count=0; count<2*numExperiments-1; count++){
-      InitializeArray(&(tempCluster->genes[count]));
-    }
-  }else{
-    for (count=0; count<2*tempCluster->numGenes-1; count++){
-      InitializeArray(&(tempCluster->genes[count]));
-    }
-  }
-
-  *tempMatrix=malloc(rows*width*sizeof(float));
+  *tempMatrix=AllocateExpressionMatrix(rows, width);
   *tempMatrixWidth=(int)width;
-
-  if (*tempMatrix==NULL) Error("No memory available for dataMatrix");
+  tempCluster->numGenes=numInSOM;
+  tempCluster->genes=AllocateNameRecords(gShouldClusterExperiments && width>rows ? width : rows);
 
 }
 
@@ -1215,15 +1188,13 @@ void KMeansCluster(float *dataMatrix, clusterRec *cluster, int numExperiments, f
   int i;
 
   /* keep a record of to which centroid a gene is assigned */
-  centroidAssignments=malloc(cluster->numGenes*sizeof(int));
-  if (centroidAssignments==NULL) Error("Not enough memory for cetroidAssignments");
+  centroidAssignments=AllocateArray((size_t)cluster->numGenes, sizeof *centroidAssignments, "centroid assignments");
   /* initially assign genes to no centroid (-1) */
   for (i=0; i<cluster->numGenes; i++){
     centroidAssignments[i]=-1;
   }
 
-  numInCentroids=malloc(k*sizeof(int));
-  if (numInCentroids==NULL) Error("Not enough memory for centroid assignments");
+  numInCentroids=AllocateArray((size_t)k, sizeof *numInCentroids, "centroid counts");
 
   MakeRandomSeeds(dataMatrix, cluster, numExperiments, k);
 
@@ -1322,11 +1293,10 @@ static void FillEmptyClusters(int k, int genes, int *assignments, int *sizes, co
 void MakeClusters(float *matrix, clusterRec *cluster, int experiments, int k,
     int *assignments, float *weights, int *sizes){
   enum { MAX_KMEANS_ITERATIONS=1000 };
-  size_t assignmentBytes=(size_t)cluster->numGenes*sizeof *assignments;
-  int *next=malloc(assignmentBytes);
-  float *fit=malloc((size_t)cluster->numGenes*sizeof *fit);
+  int *next=AllocateArray((size_t)cluster->numGenes, sizeof *next, "next k-means assignments");
+  size_t assignmentBytes=(size_t)cluster->numGenes*sizeof *next;
+  float *fit=AllocateArray((size_t)cluster->numGenes, sizeof *fit, "k-means scores");
   int iteration;
-  if (!next || !fit) Error("Not enough memory for k-means assignments");
   for (iteration=1; iteration<=MAX_KMEANS_ITERATIONS; ++iteration){
     printf("Assigning Genes to Centroids: iteration %d\n", iteration);
     AssignGenesToCentroids(matrix, cluster, experiments, k, weights, assignments, next, sizes, fit);

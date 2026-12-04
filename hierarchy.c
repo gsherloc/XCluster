@@ -91,8 +91,7 @@ void HierarchicallyCluster(char *ifile, int numExperiments, clusterRec *cluster,
   int index=0;
   int experimentsWereClustered=0;
 
-  experimentOrder=malloc(numExperiments*sizeof(int));
-  if (experimentOrder==NULL) Error("Not enough memory available for experimentOrder");
+  experimentOrder=AllocateArray((size_t)numExperiments, sizeof *experimentOrder, "experiment order");
   /* initialize experimentOrder to default values */
   for (i=0; i<numExperiments; i++){
     experimentOrder[i]=i;
@@ -105,8 +104,7 @@ void HierarchicallyCluster(char *ifile, int numExperiments, clusterRec *cluster,
 
   if (gShouldClusterGenes){
     if (cluster->numGenes > 1){ /* can't cluster if they only have one gene */
-    nodeRecArray=malloc((cluster->numGenes-1)*sizeof(nodeRec));
-    if (nodeRecArray==NULL) Error("Not enough memory for the nodeRec array");
+    nodeRecArray=AllocateArray((size_t)(cluster->numGenes-1), sizeof *nodeRecArray, "gene tree nodes");
     /*PrintData(dataMatrix, numExperiments, numLines, &cluster, eWeights, matrixWidth);*/
 
     MakeCorrelations(cluster, dataMatrix, numExperiments, eWeights, numLines, 'G', matrixWidth);
@@ -127,8 +125,7 @@ void HierarchicallyCluster(char *ifile, int numExperiments, clusterRec *cluster,
       MakeCorrelations(cluster, dataMatrix, numExperiments, eWeights, numExperiments, 'E', matrixWidth);
       printf("Clustering Experiments\n");
       fflush(stdout);
-      arrayRecArray=malloc((numExperiments-1)*sizeof(nodeRec));
-      if (arrayRecArray==NULL) Error("Not enough memory for the arrayRecArray");
+      arrayRecArray=AllocateArray((size_t)(numExperiments-1), sizeof *arrayRecArray, "experiment tree nodes");
       ClusterExperiments(cluster, dataMatrix, numExperiments, eWeights, arrayRecArray, atrFileName, matrixWidth);
       ChangeExperimentOrder(experimentOrder, &(arrayRecArray[numExperiments-2]), &index);
       printf("Done Clustering Experiments\n");
@@ -346,10 +343,8 @@ void ClusterNodes(clusterRec *cluster, float *dataMatrix, int numExperiments, fl
 
     /* allocate space for both dataWeight and summedData arrays */
 
-    nodeRecArray[nodeCounter-1].summedData=malloc(numExperiments*sizeof(float));
-    nodeRecArray[nodeCounter-1].dataWeights=malloc(numExperiments*sizeof(float));
-    if (nodeRecArray[nodeCounter-1].summedData==NULL) Error("Not Enough Memory for summedData");
-    if (nodeRecArray[nodeCounter-1].dataWeights==NULL) Error("Not Enough Memory for dataWeights");
+    nodeRecArray[nodeCounter-1].summedData=AllocateArray((size_t)numExperiments, sizeof(float), "gene centroid sums");
+    nodeRecArray[nodeCounter-1].dataWeights=AllocateArray((size_t)numExperiments, sizeof(float), "gene centroid counts");
 
     /* initialize arrays to zeros */
     for (column=0; column<numExperiments; column++){
@@ -676,14 +671,14 @@ void HookUp(int node, char side, nodeRec *recArray, int nodeCounter, int maxNumb
     case 'l':
       recArray[nodeCounter-1].left=malloc(sizeof(nodeRec));
       if (recArray[nodeCounter-1].left==NULL) Error("Not Enough Memory for nodeRecArray");
-      recArray[nodeCounter-1].left->joiningCorr=node;
+      recArray[nodeCounter-1].left->leafIndex=node;
       recArray[nodeCounter-1].left->left=NULL;
       recArray[nodeCounter-1].left->right=NULL;
       break;
     case 'r':
       recArray[nodeCounter-1].right=malloc(sizeof(nodeRec));
       if (recArray[nodeCounter-1].right==NULL) Error("Not Enough Memory for nodeRecArray");
-      recArray[nodeCounter-1].right->joiningCorr=node;
+      recArray[nodeCounter-1].right->leafIndex=node;
       recArray[nodeCounter-1].right->left=NULL;
       recArray[nodeCounter-1].right->right=NULL;
       break;
@@ -756,7 +751,7 @@ void ReverseIfNecessary(nodeRec *node, int number, float *dataMatrix, int numExp
   case LEFT:
     left1=GetLeftMost(node->left);
     right1=GetRightMost(node->left);
-    onlyRight=(int)node->right->joiningCorr;
+    onlyRight=node->right->leafIndex;
     corr[0]=CalculateCorrelation(left1, onlyRight, dataMatrix, numExperiments, eWeights, type, cluster->numGenes, cluster, matrixWidth);
     corr[1]=CalculateCorrelation(right1, onlyRight, dataMatrix, numExperiments, eWeights, type, cluster->numGenes, cluster, matrixWidth);
     if (corr[0]>corr[1]){
@@ -765,7 +760,7 @@ void ReverseIfNecessary(nodeRec *node, int number, float *dataMatrix, int numExp
     break;
 
   case RIGHT:
-    onlyLeft=(int)node->left->joiningCorr;
+    onlyLeft=node->left->leafIndex;
     left2=GetLeftMost(node->right);
     right2=GetRightMost(node->right);
     corr[0]=CalculateCorrelation(onlyLeft, left2, dataMatrix, numExperiments, eWeights, type, cluster->numGenes, cluster, matrixWidth);
@@ -817,9 +812,7 @@ void SwitchLeftAndRight(nodeRec *node){
  * Function: GetLeftMost
  * Usage: left1=GetLeftMost(node->left)
  * ------------------------------
- * This function returns the number contained in the joiningCorr
- * field of the left most node.  This number corresponds to the
- * gene represented by that node.
+ * This function returns the input index of the leftmost leaf.
  */
 
 int GetLeftMost(nodeRec *node){
@@ -830,7 +823,7 @@ int GetLeftMost(nodeRec *node){
 
   }
 
-  return ((int)node->joiningCorr);
+  return node->leafIndex;
 
 }
 
@@ -838,9 +831,7 @@ int GetLeftMost(nodeRec *node){
  * Function: GetRightMost
  * Usage: right1=GetRightMost(node->left)
  * ------------------------------
- * This function returns the number contained in the joiningCorr
- * field of the left most node.  This number corresponds to the
- * gene represented by that node.
+ * This function returns the input index of the rightmost leaf.
  */
 
 int GetRightMost(nodeRec *node){
@@ -849,7 +840,7 @@ int GetRightMost(nodeRec *node){
     node=node->right;
   }
 
-  return ((int)node->joiningCorr);
+  return node->leafIndex;
 
 }
 
@@ -878,7 +869,7 @@ void PrintTreeFile(nodeRec *arrayRecArray, FILE *outFile, char type, int numNode
       node=arrayRecArray[nodeCounter-1].left-arrayRecArray+1;
       fprintf(outFile, "NODE%dX\t", node);
     }else{
-      num=arrayRecArray[nodeCounter-1].left->joiningCorr;
+      num=arrayRecArray[nodeCounter-1].left->leafIndex;
       if (type=='G'){
 	fprintf(outFile, "GENE%dX\t", num);
       }else{
@@ -890,7 +881,7 @@ void PrintTreeFile(nodeRec *arrayRecArray, FILE *outFile, char type, int numNode
       node=arrayRecArray[nodeCounter-1].right-arrayRecArray+1;
       fprintf(outFile, "NODE%dX\t", node);
     }else{
-      num=arrayRecArray[nodeCounter-1].right->joiningCorr;
+      num=arrayRecArray[nodeCounter-1].right->leafIndex;
       if (type=='G'){
 	fprintf(outFile, "GENE%dX\t", num);
       }else{
@@ -1038,10 +1029,8 @@ void ClusterExperiments(clusterRec *cluster, float *dataMatrix, int numExperimen
 
     /* allocate space for both dataWeight and summedData arrays */
 
-    arrayRecArray[nodeCounter-1].summedData=malloc(cluster->numGenes*sizeof(float));
-    arrayRecArray[nodeCounter-1].dataWeights=malloc(cluster->numGenes*sizeof(float));
-    if (arrayRecArray[nodeCounter-1].summedData==NULL) Error("Not Enough Memory for summedData");
-    if (arrayRecArray[nodeCounter-1].dataWeights==NULL) Error("Not Enough Memory for dataWeights");
+    arrayRecArray[nodeCounter-1].summedData=AllocateArray((size_t)cluster->numGenes, sizeof(float), "experiment centroid sums");
+    arrayRecArray[nodeCounter-1].dataWeights=AllocateArray((size_t)cluster->numGenes, sizeof(float), "experiment centroid counts");
 
     /* initialize arrays to zeros */
     for (row=0; row<cluster->numGenes; row++){
@@ -1130,7 +1119,7 @@ void ClusterExperiments(clusterRec *cluster, float *dataMatrix, int numExperimen
 void ChangeExperimentOrder(int *experimentOrder, nodeRec *tree, int *index){
 
   if(IsLeaf(tree)){
-    experimentOrder[(*index)++]=(int)tree->joiningCorr;
+    experimentOrder[(*index)++]=tree->leafIndex;
   }else{
     ChangeExperimentOrder(experimentOrder, tree->left, index);
     ChangeExperimentOrder(experimentOrder, tree->right, index);
@@ -1233,7 +1222,7 @@ void PrintOneGene(correlationRec *list, FILE *outfile, clusterRec *cluster){
 void PrintOrder(nodeRec* node){
 
   if(IsLeaf(node)){
-    printf("%.0f\n", node->joiningCorr);
+    printf("%d\n", node->leafIndex);
   }else{
     PrintOrder(node->left);
     PrintOrder(node->right);

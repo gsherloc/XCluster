@@ -68,7 +68,7 @@ static void SerialPairs(PairWork *work){
   }
 }
 
-static void ParallelPairs(PairWork *work, size_t remaining){
+static void ParallelPairs(PairWork *work, uint64_t remaining){
   Pair next={0, 1};
   float *scores=malloc(PAIR_BATCH*sizeof(*scores));
   if (!scores){
@@ -79,7 +79,7 @@ static void ParallelPairs(PairWork *work, size_t remaining){
     PairWork jobs[MAX_WORKERS];
     pthread_t threads[MAX_WORKERS];
     int started[MAX_WORKERS];
-    size_t batch=remaining<PAIR_BATCH ? remaining : PAIR_BATCH;
+    size_t batch=remaining<PAIR_BATCH ? (size_t)remaining : PAIR_BATCH;
     int workers=gThreads;
     int worker;
     size_t offset=0;
@@ -125,7 +125,7 @@ void MakeCorrelations(clusterRec *cluster, float *dataMatrix, int numExperiments
     float *eWeights, int total, char type, int matrixWidth){
   PairWork work={cluster, dataMatrix, eWeights, numExperiments, total, matrixWidth, type,
       {0, 1}, NULL, 0};
-  size_t count=(size_t)total*(total-1)/2;
+  uint64_t count=(uint64_t)total*(total-1)/2;
   puts("Making correlations");
   fflush(stdout);
   if (gThreads==1 || count<2*MIN_PAIRS_PER_WORKER) SerialPairs(&work);

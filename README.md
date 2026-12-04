@@ -33,6 +33,8 @@ On the supplied 800-gene fixture, all 800 gene weights and 82 experiment weights
 
 ## Baseline and validation
 
+The build selects C11 and enables strict warnings for GCC and Clang. Leaf IDs are integers separate from merge scores. Checked sizing covers expression matrices and major allocation counts. The code keeps the existing signed matrix-offset limit and supports GCC 13 without C23 headers.
+
 - `9c0e261` imports the six attached files without content changes. `825b40e` replaces one obsolete lvalue cast to let the original program compile with Apple Clang. The same legacy Makefile builds this baseline.
 - The supplied CDT matched the baseline byte for byte. All 799 GTR nodes and child IDs matched in order. Eleven printed scores differed by 0.000001. The test allows a score tolerance of 0.000002 and compares modern scalar, threaded and SIMD outputs byte for byte on the same build.
 - `make test` runs the historical fixture checks and the Python 3 integration suite. Small synthetic PCL inputs check weighted Pearson scores against independently calculated results, Euclidean merge scores, tree structure, preservation of CDT cells and labels, log transformation, partition membership, and parser and CLI rejection paths. Seeded and tie-heavy inputs check that threading and SIMD preserve the serial output.
