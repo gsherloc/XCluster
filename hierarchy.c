@@ -505,11 +505,11 @@ void JoinNodes(int node1, int node2, int numExperiments, float *dataMatrix, clus
 
     ReverseIfNecessary(&(recArray[nodeCounter-1]), BOTH, dataMatrix, numExperiments, eWeights, cluster, matrixWidth, type);
 
-  }else if (node1>maxNumber){
+  }else if (node1>=maxNumber){
 
     ReverseIfNecessary(&(recArray[nodeCounter-1]), LEFT, dataMatrix, numExperiments, eWeights, cluster, matrixWidth, type);
 
-  }else if (node2>maxNumber){
+  }else if (node2>=maxNumber){
 
     ReverseIfNecessary(&(recArray[nodeCounter-1]), RIGHT, dataMatrix, numExperiments, eWeights, cluster, matrixWidth, type);
 
@@ -761,6 +761,7 @@ void ReverseIfNecessary(nodeRec *node, int number, float *dataMatrix, int numExp
     if (corr[0]>corr[1]){
       SwitchLeftAndRight(node);
     }
+    break;
 
   case RIGHT:
     onlyLeft=(int)node->left->joiningCorr;
@@ -771,6 +772,7 @@ void ReverseIfNecessary(nodeRec *node, int number, float *dataMatrix, int numExp
     if (corr[1]>corr[0]){
       SwitchLeftAndRight(node);
     }
+    break;
 
   }
 

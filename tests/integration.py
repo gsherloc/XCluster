@@ -229,6 +229,25 @@ class ClusterIntegration(unittest.TestCase):
         self.assertEqual(float(joins[1][-1]), 1 - (100020 - 99999)**2)
         self.assert_exhaustive_merges(rows, [1], "euclidean", "GENE", joins)
 
+    def test_first_merged_branch_places_the_closer_leaf_next_to_the_new_partner(self):
+        for outsider, closer_index in ((10, 1), (-10, 0)):
+            rows = [[0], [2], [outsider]]
+            for matrix, flags, suffix, prefix in (
+                (rows, [], "gtr", "GENE"),
+                (list(zip(*rows)), ["--genes", "off", "--experiments", "uncentered"], "atr", "ARRY"),
+            ):
+                with self.subTest(outsider=outsider, axis=prefix):
+                    path = self.write_pcl(matrix)
+                    self.run_cluster(path, "--metric", "euclidean", *flags)
+                    joins = self.assert_tree(f"input.{suffix}", {f"{prefix}{i}X" for i in range(3)})
+                    self.assertEqual(set(joins[0][1:3]), {f"{prefix}0X", f"{prefix}1X"})
+                    self.assertEqual(set(joins[1][1:3]), {"NODE1X", f"{prefix}2X"})
+                    self.assert_exhaustive_merges(rows, [1], "euclidean", prefix, joins)
+                    table = self.read_table("input.cdt")
+                    order = [record[0] for record in table[1:]] if suffix == "gtr" else table[1][4:]
+                    self.assertEqual(abs(order.index(f"{prefix}{closer_index}X") -
+                                         order.index(f"{prefix}2X")), 1)
+
     def test_weighted_gene_correlation(self):
         cases = [
             ([1, None, -3, 4, 8], [2, 20, -1, -5, None], [1, 1, 0.5, 3, 1]),
