@@ -1,6 +1,6 @@
 # XCluster release notes
 
-## Unreleased
+## 2.6
 
 This release modernizes XCluster for macOS and Linux while retaining its tab-delimited PCL input, hierarchical clustering, k-means, self-organizing maps, and TreeView output formats. The XCluster source and its build and test scripts are now available under the [MIT License](LICENSE).
 
