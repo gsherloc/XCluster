@@ -25,8 +25,8 @@ static const struct {
 
 static void PrintHelp(FILE *stream){
   fputs(
-    "Usage: cluster [options] FILE\n"
-    "       cluster -f FILE [options]\n\n"
+    "Usage: xcluster [options] FILE\n"
+    "       xcluster -f FILE [options]\n\n"
     "Clustering\n"
     "  --genes off|uncentered|centered        Gene clustering (default uncentered)\n"
     "  --experiments off|uncentered|centered  Experiment clustering (default off)\n"
@@ -57,7 +57,7 @@ static void PrintHelp(FILE *stream){
     "  -s 0|1    SOM off/on                  -k N    K-means clusters\n"
     "  -x N      SOM width                   -y N    SOM height\n"
     "  -r 0|1    Use default seed or seed from clock (default 1)\n\n"
-    "Example: cluster --genes centered --threads 4 --output-stem result data.pcl\n",
+    "Example: xcluster --genes centered --threads 4 --output-stem result data.pcl\n",
     stream);
 }
 

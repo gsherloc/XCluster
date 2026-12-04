@@ -56,7 +56,7 @@ def main():
     parser.add_argument("--legacy", type=Path)
     parser.add_argument("--reference", type=Path, help="Compare only two builds using the same combined flags")
     parser.add_argument("--input", type=Path, help="Use this PCL file in place of generated fixture copies")
-    parser.add_argument("--binary", type=Path, default=Path("./cluster"))
+    parser.add_argument("--binary", type=Path, default=Path("./xcluster"))
     parser.add_argument("--rows", type=int, default=4800)
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--workers", type=int, default=4)

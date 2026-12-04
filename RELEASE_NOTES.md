@@ -6,7 +6,7 @@ This release modernizes XCluster for macOS and Linux while retaining its tab-del
 
 ### Command line
 
-- Run `cluster FILE` or `cluster -f FILE`. Use `cluster --help` for named options and their legacy short forms. The interactive prompts have been removed.
+- Run `xcluster FILE` or `xcluster -f FILE`. The build provides a `cluster` alias for existing scripts. Use `xcluster --help` for named options and their legacy short forms. The interactive prompts have been removed.
 - Outputs go alongside the input. Use `--output-stem NAME` to keep multiple runs or `--force` to replace existing outputs. XCluster protects the input from being overwritten and reports output write failures with a nonzero exit status.
 - Use `--seed N` to repeat a k-means or SOM run on the same runtime. The CLI rejects incompatible options, including centered correlation with the Euclidean metric.
 

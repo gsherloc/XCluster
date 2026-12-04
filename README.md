@@ -6,14 +6,14 @@ See the [user guide](USER_GUIDE.md) for PCL examples, clustering options, and ou
 
 ```sh
 make
-./cluster -h
-./cluster expression.pcl --genes centered --experiments centered
-./cluster expression.pcl --output-stem parallel --threads 4
-./cluster expression.pcl --output-stem partitions --kmeans 4 --seed 42
+./xcluster -h
+./xcluster expression.pcl --genes centered --experiments centered
+./xcluster expression.pcl --output-stem parallel --threads 4
+./xcluster expression.pcl --output-stem partitions --kmeans 4 --seed 42
 make test
 ```
 
-Build with a C11 compiler, Make and POSIX threads. Use `--help` for named options and their legacy short forms. Supply the PCL filename directly or use `-f` / `--input`. Use `--` before a positional filename that begins with a dash. Outputs go in the input directory. `--output-stem` (or `-u`) names a separate set of results, and `--force` explicitly replaces existing files. Hierarchical clustering checks for collisions before writing any of its output files. A write failure returns a nonzero exit status and can leave an incomplete file.
+Build with a C11 compiler, Make and POSIX threads. The build creates `xcluster` and a `cluster` alias for existing scripts. Use `--help` for named options and their legacy short forms. Supply the PCL filename directly or use `-f` / `--input`. Use `--` before a positional filename that begins with a dash. Outputs go in the input directory. `--output-stem` (or `-u`) names a separate set of results, and `--force` explicitly replaces existing files. Hierarchical clustering checks for collisions before writing any of its output files. A write failure returns a nonzero exit status and can leave an incomplete file.
 
 `--seed N` makes SOM or k-means initialization repeatable on the same runtime. Legacy `-r 0` uses the runtime's default random sequence, and `-r 1` seeds from the clock. Options that have no meaning for the selected mode, such as SOM dimensions without SOM or centered correlation with Euclidean distance, now report an error.
 
@@ -86,7 +86,7 @@ awk 'NR==2{sub(/^EWEIGHT\t/,"EWEIGHT\t\t\t")} {print}' stressResponse.pcl > gasc
 make cluster-profile
 ./cluster-profile -f gasch.pcl -u profile -j 4 -v 1
 python3 tests/benchmark.py --input gasch.pcl --reference /path/to/c086ee3/cluster --repeats 3
-XCLUSTER_ORACLE_CASES=180 python3 tests/integration.py ./cluster ClusterIntegration.test_sparse_cache_against_all_active_pairs
+XCLUSTER_ORACLE_CASES=180 python3 tests/integration.py ./xcluster ClusterIntegration.test_sparse_cache_against_all_active_pairs
 ```
 
 Three instrumented runs of the pre-optimization scorer showed a median of 5.449 s in cache updates, 0.036 s in merge selection, and 0.009 s in centroid construction and tree joining. Cache updates evaluated 18,834,453 pairs involving newly formed nodes and 11,001,621 pairs for cache refills. Pair timing samples pointed to scoring as the dominant cost within updates. The instrumented build reports exact call counts and samples one in 64 pair calculations. Apple Instruments was unavailable in this environment.
@@ -119,7 +119,7 @@ On the same Gasch dataset and Mac, five measured runs per mode after warm-up use
 Against the same build in serial mode, parallel merge scoring reduced merge time by 48% and total runtime by 41%. A separate instrumented run parallelized 18,762,443 of 18,834,453 new-centroid comparisons, with 4,133,078 refill comparisons still performed serially.
 
 ```sh
-./cluster gasch.pcl --threads 4 --merge-simd off --output-stem parallel
+./xcluster gasch.pcl --threads 4 --merge-simd off --output-stem parallel
 python3 tests/benchmark.py --input gasch.pcl --merge-threads 4 --repeats 5
 ```
 
@@ -136,10 +136,10 @@ Five alternating measurements after warm-up reduced median Gasch merge time from
 On Gasch, with four threads for each phase and initial NEON enabled, five measured runs after warm-up compared scalar and NEON scoring in the same merge worker pool. Median merge time dropped from **2.280 s to 1.709 s** (25%), and total time dropped from **3.006 s to 2.431 s** (19%). The supplied 800-gene sample changed from 33 ms to 31 ms in the merge phase across three measured runs. The CDT and GTR were byte-identical on both datasets, including against the preceding build (`de6b255`).
 
 ```sh
-./cluster gasch.pcl --threads 4 --output-stem vector
+./xcluster gasch.pcl --threads 4 --output-stem vector
 python3 tests/benchmark.py --input gasch.pcl --merge-threads 4 --merge-simd --repeats 5
 ```
 
 ## License
 
-The XCluster source and build and test scripts are available under the [MIT License](LICENSE). The supplied PCL, CDT and GTR fixtures have a separate publication status. Confirm permission to share those files before publishing the repository or any history that includes them.
+The XCluster source and build and test scripts are available under the [MIT License](LICENSE). The PCL, CDT and GTR files in `fixtures/` are included with permission as historical regression data.

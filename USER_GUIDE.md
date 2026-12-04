@@ -6,14 +6,14 @@ Build XCluster from the repository with a C11 compiler, Make, and POSIX threads.
 
 ```sh
 make
-./cluster --help
-./cluster expression.pcl
+./xcluster --help
+./xcluster expression.pcl
 ```
 
 The last command clusters genes using uncentered correlation and writes `expression.cdt` and, when there are at least two genes, `expression.gtr` alongside the input. Experiment clustering is off by default. This example clusters both axes using centered correlation and saves the results under a separate name.
 
 ```sh
-./cluster expression.pcl --genes centered --experiments centered --output-stem centered
+./xcluster expression.pcl --genes centered --experiments centered --output-stem centered
 ```
 
 The input may be a relative or absolute path. Quote paths containing spaces. Use `--` before a positional filename that starts with a dash. By default the output stem is the input filename without its final extension. Supply a different stem for each run or use `--force` to replace existing outputs. A failed write can leave incomplete files.
@@ -53,7 +53,7 @@ XCluster first scores pairs of expression profiles. It joins the most similar pa
 Use `--weight-genes CUTOFF EXPONENT` or `--weight-experiments CUTOFF EXPONENT` to replace the corresponding weights with neighborhood-density weights in a hierarchical run. Profiles in denser neighborhoods receive less weight. The cutoff must be positive and the exponent nonnegative. The cutoff is measured in `1 - correlation` or weighted mean squared difference, according to the metric. Enable experiment clustering to calculate gene weights, and enable gene clustering to calculate experiment weights. When calculating both sets, each calculation uses the original weights on the opposite axis.
 
 ```sh
-./cluster expression.pcl --weight-experiments 0.3 1 --output-stem weighted
+./xcluster expression.pcl --weight-experiments 0.3 1 --output-stem weighted
 ```
 
 See section 4.1.5 of the [Cluster 3.0 manual](https://sources.debian.org/data/non-free/c/cluster3/1.57-1/doc/cluster3.pdf#page=19).
@@ -63,8 +63,8 @@ See section 4.1.5 of the [Cluster 3.0 manual](https://sources.debian.org/data/no
 Use one partitioning method per run. Both methods assign genes to groups and write a CDT for each group. Groups with more than two genes are passed to hierarchical clustering using your selected axis settings. Smaller groups receive a table only.
 
 ```sh
-./cluster expression.pcl --kmeans 4 --seed 42 --output-stem km
-./cluster expression.pcl --som --som-width 2 --som-height 2 --seed 42 --output-stem map
+./xcluster expression.pcl --kmeans 4 --seed 42 --output-stem km
+./xcluster expression.pcl --som --som-width 2 --som-height 2 --seed 42 --output-stem map
 ```
 
 - **K-means** alternates between assigning genes to representative profiles and recalculating those profiles. Choose a group count no greater than the number of input genes. The example writes tables such as `km_4_k0.cdt`. The run reports an error if it reaches 1,000 iterations without stable assignments.
@@ -84,7 +84,7 @@ Each tree line lists the new node, its two children, and their similarity at the
 ## Use multiple threads
 
 ```sh
-./cluster expression.pcl --threads 8 --output-stem parallel
+./xcluster expression.pcl --threads 8 --output-stem parallel
 ```
 
 `--threads N` accepts 1–64 and sets the worker limit for the initial pair sweep and for scoring newly formed centroids. The default is one worker. Small merge rounds run serially. Use `--merge-threads 1` to keep merge scoring single-threaded while using more workers for the initial sweep.
@@ -107,4 +107,4 @@ SIMD is automatic for eligible Pearson gene scoring on ARM64 builds with NEON. U
 | `-j N` | `--threads N` |
 | `-v 0/1` | `--simd off/on` |
 
-Use `./cluster --help` for the full list. For the original explanations and historical examples, see the [Stanford XCluster manual](https://web.stanford.edu/group/sherlocklab/cluster.html) and [Stanford XCluster tutorial](https://web.stanford.edu/group/sherlocklab/tutorial.html).
+Use `./xcluster --help` for the full list. For the original explanations and historical examples, see the [Stanford XCluster manual](https://web.stanford.edu/group/sherlocklab/cluster.html) and [Stanford XCluster tutorial](https://web.stanford.edu/group/sherlocklab/tutorial.html).

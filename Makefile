@@ -5,8 +5,13 @@ LDLIBS += -lm -pthread
 OBJECTS = latest_cluster.o cli.o io.o hierarchy.o correlation.o partition.o pairs.o
 PYTHON ?= python3
 
-cluster: $(OBJECTS)
+all: xcluster cluster
+
+xcluster: $(OBJECTS)
 	$(CC) $(LDFLAGS) -o $@ $(OBJECTS) $(LDLIBS)
+
+cluster: xcluster
+	ln -sf xcluster $@
 
 %.o: %.c
 	$(CC) $(BUILD_CFLAGS) -c -o $@ $<
@@ -14,16 +19,16 @@ cluster: $(OBJECTS)
 $(OBJECTS): cluster.h
 latest_cluster.o cli.o: cli.h
 
-.PHONY: clean test test-sanitize test-unit test-profile
+.PHONY: all clean test test-sanitize test-unit test-profile
 clean:
-	rm -f cluster cluster-profile $(OBJECTS)
+	rm -f xcluster cluster cluster-profile $(OBJECTS)
 
 cluster-profile: $(OBJECTS:.o=.c) cluster.h cli.h
 	$(CC) $(BUILD_CFLAGS) -DXCLUSTER_PROFILE_MERGES $(LDFLAGS) -o $@ $(OBJECTS:.o=.c) $(LDLIBS)
 
-test: cluster test-unit test-profile
-	sh tests/regression.sh ./cluster
-	$(PYTHON) tests/integration.py ./cluster
+test: all test-unit test-profile
+	sh tests/regression.sh ./xcluster
+	$(PYTHON) tests/integration.py ./xcluster
 
 test-profile: cluster-profile
 	sh tests/thread_defaults.sh ./cluster-profile
@@ -38,7 +43,7 @@ test-unit:
 test-sanitize: test-unit
 	@set -eu; scratch=$$(mktemp -d); trap 'rm -rf "$$scratch"' EXIT; \
 	$(CC) $(BUILD_CFLAGS) -O1 -g -fsanitize=address,undefined \
-		$(LDFLAGS) -o "$$scratch/cluster" $(OBJECTS:.o=.c) $(LDLIBS); \
+		$(LDFLAGS) -o "$$scratch/xcluster" $(OBJECTS:.o=.c) $(LDLIBS); \
 	export UBSAN_OPTIONS=halt_on_error=1; \
-	sh tests/regression.sh "$$scratch/cluster"; \
-	$(PYTHON) tests/integration.py "$$scratch/cluster"
+	sh tests/regression.sh "$$scratch/xcluster"; \
+	$(PYTHON) tests/integration.py "$$scratch/xcluster"
