@@ -99,6 +99,11 @@ typedef struct SOM{
   int iterations;
 } SOM;
 
+static inline float SOMLearningRate(int iteration, int iterations){
+  if (iteration<1000) return (float)(0.9*(1.0-iteration/1000.0));
+  return (float)((0.02*iterations)/(iterations+100.0*iteration));
+}
+
 
 /************************************************************** Global Variables ******************************/
 

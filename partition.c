@@ -639,15 +639,7 @@ void AdjustNodes(int bestNode, SOM *SOMdesign, int iteration, int numNodes, int 
 
   dist = (float) (totalDist*(0.75-((0.75*iteration)/SOMdesign->iterations)));
 
-  if(iteration<1000){ /* higher rate of learning during the first 1000 iterations */
-
-    tau = (float)(0.9*(1-iteration/1000));
-
-  }else{
-
-    tau = (float)(0.02*SOMdesign->iterations)/(SOMdesign->iterations+(100*iteration));
-
-  }
+  tau=SOMLearningRate(iteration, SOMdesign->iterations);
 
   for (k=0; k<numNodes; k++){
 

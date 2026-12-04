@@ -15,11 +15,15 @@ Build with a C11 compiler, Make and POSIX threads. Use `--help` for named option
 
 `--seed N` makes SOM or k-means initialization repeatable on the same runtime. Legacy `-r 0` uses the runtime's default random sequence, and `-r 1` seeds from the clock. Options that have no meaning for the selected mode, such as SOM dimensions without SOM or centered correlation with Euclidean distance, now report an error.
 
+K-means repopulates empty clusters by moving a poorly matched member from a cluster with members to spare. Comparisons without shared, positively weighted measurements do not compete with valid scores. K-means reports an error if assignments have not stabilized within 1,000 iterations. SOM's early learning rate decreases linearly over the first 1,000 iterations. These corrections can change partition assignments for the same seed.
+
 Use `-j N` to opt into parallel scoring of the initial pair sweep. Workers share a bounded 1 MiB score buffer and replay scores on the main thread in legacy pair order. This preserves tie handling and the 13-entry per-profile correlation cache. The merge loop remains serial. Use `-v 1` to opt into ARM64 NEON for initial gene correlations. Each lane scores a different pair, with accumulations in experiment order. Other architectures, experiment correlations, Euclidean similarity and groups of fewer than four scores use the scalar path.
 
 ## Weighting
 
 XCluster follows the [Cluster 3.0 manual’s weighting and centroid rules](https://sources.debian.org/data/non-free/c/cluster3/1.59%2Bds-5/doc/cluster3.pdf#page=19). `EWEIGHT` weights observations when comparing genes and `GWEIGHT` weights observations when comparing experiments. A centroid averages the present values from its members at each position. The observation weights are applied when comparing that centroid with another profile.
+
+CDT output preserves the gene weights actually used and includes an EWEIGHT row in the displayed column order when any experiment weight differs from one. All-unit experiment weights remain implicit for compatibility with the historical CDT layout.
 
 Euclidean mode uses the weighted mean squared difference over shared measurements and writes `1 - distance` as the tree similarity. This changes scores and can change joins compared with the legacy inverse-distance calculation. The Pearson path retains XCluster’s original fallback scores for undefined correlations.
 
