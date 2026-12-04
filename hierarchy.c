@@ -6,7 +6,7 @@
 
 static struct {
   double select, join, upkeep, sampledScore, sampledRefill;
-  uint64_t newPairs, refillPairs, refills, scoreSamples, refillSamples;
+  uint64_t newPairs, refillPairs, refills, scoreSamples, refillSamples, parallelPairs, parallelRounds;
 } mergeProfile;
 
 static double ProfileTime(void){
@@ -45,12 +45,15 @@ static void PrintMergeProfile(char type){
   fprintf(stderr,
       "merge profile %c: select %.6fs, join %.6fs, upkeep %.6fs\n"
       "merge profile %c: %llu new pairs (%.6fs sampled across %llu), "
-      "%llu refill pairs (%.6fs sampled across %llu), %llu refills\n",
+      "%llu refill pairs (%.6fs sampled across %llu), %llu refills\n"
+      "merge profile %c: %llu parallel pairs in %llu rounds\n",
       type, mergeProfile.select, mergeProfile.join, mergeProfile.upkeep, type,
       (unsigned long long)mergeProfile.newPairs, mergeProfile.sampledScore,
       (unsigned long long)mergeProfile.scoreSamples,
       (unsigned long long)mergeProfile.refillPairs, mergeProfile.sampledRefill,
-      (unsigned long long)mergeProfile.refillSamples, (unsigned long long)mergeProfile.refills);
+      (unsigned long long)mergeProfile.refillSamples, (unsigned long long)mergeProfile.refills,
+      type, (unsigned long long)mergeProfile.parallelPairs,
+      (unsigned long long)mergeProfile.parallelRounds);
   memset(&mergeProfile, 0, sizeof mergeProfile);
 }
 
@@ -69,6 +72,63 @@ static void PrintMergeProfile(char type){
   CalculateCorrelation(left, right, matrix, experiments, weights, type, \
       (cluster)->numGenes, cluster, width)
 #endif
+
+static void RetireMergePartner(nameRec *partner){
+  partner->joined=1;
+  FreeCorrelations(&partner->first);
+  partner->first=NULL;
+  partner->last=NULL;
+  partner->numCorrelations=0;
+}
+
+static void RemoveMergedPartner(clusterRec *cluster, nameRec *active, int removed,
+    int activeIndex, int step, float *matrix, int experiments, float *weights,
+    int width, char type, int total){
+  if (active->last->ORFnumber==removed && active->first->ORFnumber!=removed){
+    active->last=DeleteLast(&active->first);
+    --active->numCorrelations;
+  }else{
+    DeleteOldNodesFromLists(cluster, &active->first, removed, &active->numCorrelations,
+        step, matrix, experiments, weights, activeIndex, width, type, total);
+  }
+}
+
+static void ReplaceMergedPartners(clusterRec *cluster, int index, int newNode, float score,
+    int left, int right, int step, float *matrix, int experiments, float *weights,
+    int width, char type, int total){
+  nameRec *active=&cluster->genes[index];
+  CheckToInsert(cluster, index, newNode, score);
+  RemoveMergedPartner(cluster, active, left, index, step, matrix, experiments, weights, width, type, total);
+  RemoveMergedPartner(cluster, active, right, index, step, matrix, experiments, weights, width, type, total);
+}
+
+static void UpdateMergeCorrelations(MergeWorkers *workers, clusterRec *cluster,
+    int left, int right, int step, float *matrix, int experiments, float *weights,
+    int width, char type, int total){
+  int newNode=total+step-1;
+  int index;
+  RetireMergePartner(&cluster->genes[left]);
+  RetireMergePartner(&cluster->genes[right]);
+  MergeScores batch=ScoreMergedNode(workers, newNode, total-step-1);
+  if (batch.count){
+#ifdef XCLUSTER_PROFILE_MERGES
+    mergeProfile.newPairs+=(uint64_t)batch.count;
+    mergeProfile.parallelPairs+=(uint64_t)batch.count;
+    ++mergeProfile.parallelRounds;
+#endif
+    for (index=0; index<batch.count; ++index)
+      ReplaceMergedPartners(cluster, batch.partners[index], newNode, batch.scores[index],
+          left, right, step, matrix, experiments, weights, width, type, total);
+  }else{
+    for (index=0; index<newNode; ++index){
+      if (!cluster->genes[index].joined){
+        float score=MERGE_SCORE(index, newNode, matrix, experiments, weights, type, cluster, width, 0);
+        ReplaceMergedPartners(cluster, index, newNode, score,
+            left, right, step, matrix, experiments, weights, width, type, total);
+      }
+    }
+  }
+}
 
 /*
  * Function : HierarchicallyCluster
@@ -328,9 +388,9 @@ correlationRec *DeleteLast(correlationRec **list){
 void ClusterNodes(clusterRec *cluster, float *dataMatrix, int numExperiments, float *eWeights, nodeRec *nodeRecArray, char *gtrFileName, int matrixWidth){
 
   int nodeCounter; /* need to make numGenes-1 nodes in total */
-  int node1, node2, count;
+  int node1, node2;
   FILE *gtrFile;
-  float pearsonCorrelation;
+  MergeWorkers *workers;
   int column;
   int numAfterWhichToPrint=1+400000/cluster->numGenes;
 
@@ -338,6 +398,7 @@ void ClusterNodes(clusterRec *cluster, float *dataMatrix, int numExperiments, fl
   fflush(stdout);
 
   gtrFile=OpenOutFile(gtrFileName);
+  workers=StartMergeWorkers(cluster, dataMatrix, numExperiments, eWeights, matrixWidth, 'G', cluster->numGenes);
 
   for (nodeCounter=1; nodeCounter<cluster->numGenes; nodeCounter++){
 
@@ -365,54 +426,13 @@ void ClusterNodes(clusterRec *cluster, float *dataMatrix, int numExperiments, fl
 	      eWeights, matrixWidth, cluster->numGenes, 'G', numExperiments);
     MERGE_EDGE(join);
 
-    /* mark the old nodes as joined, and free their associated memory */
-
-    cluster->genes[node1].joined=1;
-    cluster->genes[node2].joined=1;
-
-    FreeCorrelations(&(cluster->genes[node1].first));
-    FreeCorrelations(&(cluster->genes[node2].first));
-    cluster->genes[node1].first=NULL;
-    cluster->genes[node2].first=NULL;
-    cluster->genes[node1].last=NULL;
-    cluster->genes[node2].last=NULL;
-    cluster->genes[node1].numCorrelations=0;
-    cluster->genes[node2].numCorrelations=0;
-
-
-    /* Now calculate correlations for the new node and add them in to the linked lists.
-     * At the same time go through all linked lists and delete correlations to the nodes that have now
-     * been joined.  Whilst going through, need to check whether any have no correlations left.
-     */
-
-    for (count=0; count<(cluster->numGenes+nodeCounter-1); count++){
-
-      if (!(cluster->genes[count].joined)){
-
-	pearsonCorrelation=MERGE_SCORE(count, cluster->numGenes+nodeCounter-1, dataMatrix,
-	    numExperiments, eWeights, 'G', cluster, matrixWidth, 0);
-	CheckToInsert(cluster, count, (cluster->numGenes+nodeCounter-1), pearsonCorrelation);
-
-	if (cluster->genes[count].last->ORFnumber==node1 && cluster->genes[count].first->ORFnumber!=node1){
-	  cluster->genes[count].last=DeleteLast(&(cluster->genes[count].first));
-	  cluster->genes[count].numCorrelations--;
-	  /* need to put in code to check if more correlations need to be calculated? */
-	}else{
-	  DeleteOldNodesFromLists(cluster, &(cluster->genes[count].first), node1, &(cluster->genes[count].numCorrelations), nodeCounter, dataMatrix, numExperiments, eWeights, count, matrixWidth, 'G', cluster->numGenes);
-	}
-
-	if(cluster->genes[count].last->ORFnumber==node2 && cluster->genes[count].first->ORFnumber!=node2){
-	  cluster->genes[count].last=DeleteLast(&(cluster->genes[count].first));
-	  cluster->genes[count].numCorrelations--;
-	}else{
-	  DeleteOldNodesFromLists(cluster, &(cluster->genes[count].first), node2, &(cluster->genes[count].numCorrelations), nodeCounter, dataMatrix, numExperiments, eWeights, count, matrixWidth, 'G', cluster->numGenes);
-	}
-      }
-    }
+    UpdateMergeCorrelations(workers, cluster, node1, node2, nodeCounter, dataMatrix,
+        numExperiments, eWeights, matrixWidth, 'G', cluster->numGenes);
 
     MERGE_EDGE(upkeep);
   }
   MERGE_REPORT('G');
+  StopMergeWorkers(workers);
 
   free(nodeRecArray[nodeCounter-2].summedData);
   free(nodeRecArray[nodeCounter-2].dataWeights);
@@ -1018,12 +1038,13 @@ void FreeNodeRecArray(nodeRec *nodeRecArray, int numLines){
 void ClusterExperiments(clusterRec *cluster, float *dataMatrix, int numExperiments, float *eWeights,
 			nodeRec *arrayRecArray, char *atrFileName, int matrixWidth){
   int nodeCounter; /* need to make numExperiments-1 nodes in total */
-  int node1, node2, count;
+  int node1, node2;
   FILE *atrFile;
-  float pearsonCorrelation;
+  MergeWorkers *workers;
   int row;
 
   atrFile=OpenOutFile(atrFileName);
+  workers=StartMergeWorkers(cluster, dataMatrix, numExperiments, eWeights, matrixWidth, 'E', numExperiments);
 
   for (nodeCounter=1; nodeCounter<numExperiments; nodeCounter++){
 
@@ -1049,54 +1070,14 @@ void ClusterExperiments(clusterRec *cluster, float *dataMatrix, int numExperimen
 	      eWeights, matrixWidth, numExperiments, 'E', cluster->numGenes);
     MERGE_EDGE(join);
 
-    /* mark the old nodes as joined, and free their associated memory */
-
-    cluster->genes[node1].joined=1;
-    cluster->genes[node2].joined=1;
-
-    FreeCorrelations(&(cluster->genes[node1].first));
-    FreeCorrelations(&(cluster->genes[node2].first));
-    cluster->genes[node1].first=NULL;
-    cluster->genes[node2].first=NULL;
-    cluster->genes[node1].last=NULL;
-    cluster->genes[node2].last=NULL;
-    cluster->genes[node1].numCorrelations=0;
-    cluster->genes[node2].numCorrelations=0;
-
-    /* Now calculate correlations for the new node and add them in to the linked lists.
-     * At the same time go through all linked lists and delete correlations to the nodes that have now
-     * been joined.  Whilst going through, need to check whether any have no correlations left.
-     */
-
-    for (count=0; count<(numExperiments+nodeCounter-1); count++){
-
-      if (!(cluster->genes[count].joined)){
-
-	pearsonCorrelation=MERGE_SCORE(count, numExperiments+nodeCounter-1, dataMatrix,
-	    numExperiments, eWeights, 'E', cluster, matrixWidth, 0);
-	CheckToInsert(cluster, count, (numExperiments+nodeCounter-1), pearsonCorrelation);
-
-	if (cluster->genes[count].last->ORFnumber==node1 && cluster->genes[count].first->ORFnumber!=node1){
-	  cluster->genes[count].last=DeleteLast(&(cluster->genes[count].first));
-	  cluster->genes[count].numCorrelations--;
-	  /* need to put in code to check if more correlations need to be calculated? */
-	}else{
-	  DeleteOldNodesFromLists(cluster, &(cluster->genes[count].first), node1, &(cluster->genes[count].numCorrelations), nodeCounter, dataMatrix, numExperiments, eWeights, count, matrixWidth, 'E', numExperiments);
-	}
-
-	if(cluster->genes[count].last->ORFnumber==node2 && cluster->genes[count].first->ORFnumber!=node2){
-	  cluster->genes[count].last=DeleteLast(&(cluster->genes[count].first));
-	  cluster->genes[count].numCorrelations--;
-	}else{
-	  DeleteOldNodesFromLists(cluster, &(cluster->genes[count].first), node2, &(cluster->genes[count].numCorrelations), nodeCounter, dataMatrix, numExperiments, eWeights, count, matrixWidth, 'E', numExperiments);
-	}
-      }
-    }
+    UpdateMergeCorrelations(workers, cluster, node1, node2, nodeCounter, dataMatrix,
+        numExperiments, eWeights, matrixWidth, 'E', numExperiments);
 
 
     MERGE_EDGE(upkeep);
   }
   MERGE_REPORT('E');
+  StopMergeWorkers(workers);
 
   free(arrayRecArray[nodeCounter-2].summedData);
   free(arrayRecArray[nodeCounter-2].dataWeights);

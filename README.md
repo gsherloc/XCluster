@@ -17,7 +17,9 @@ Build with a C11 compiler, Make and POSIX threads. Use `--help` for named option
 
 K-means repopulates empty clusters by moving a poorly matched member from a cluster with members to spare. Comparisons without shared, positively weighted measurements do not compete with valid scores. K-means reports an error if assignments have not stabilized within 1,000 iterations. SOM's early learning rate decreases linearly over the first 1,000 iterations. These corrections can change partition assignments for the same seed.
 
-Use `-j N` to opt into parallel scoring of the initial pair sweep. Workers share a bounded 1 MiB score buffer and replay scores on the main thread in legacy pair order. This preserves tie handling and the 13-entry per-profile correlation cache. The merge loop remains serial. Use `-v 1` to opt into ARM64 NEON for initial gene correlations. Each lane scores a different pair, with accumulations in experiment order. Other architectures, experiment correlations, Euclidean similarity and groups of fewer than four scores use the scalar path.
+Use `-j N` to opt into parallel scoring of the initial pair sweep. Workers share a bounded 1 MiB score buffer, and the main thread inserts scores into the cache in legacy pair order. Use `-v 1` to opt into ARM64 NEON for initial gene correlations. Each lane scores a different pair, with accumulations in experiment order. Other architectures, experiment correlations, Euclidean similarity and groups of fewer than four scores use the scalar path.
+
+`--merge-threads N` separately opts into scoring a new centroid against the remaining profiles in parallel. A worker pool is reused for each clustered axis, with one thread by default. Merge selection, centroid construction, cache insertion and refills stay serial. Workers calculate the same scalar scores as the serial merge path, and the main thread applies them in the same order. The code uses linear scratch storage for the scores and switches back to serial scoring for small rounds.
 
 ## Weighting
 
@@ -99,6 +101,23 @@ On the same Gasch input, three runs per build rotated the measurement order. Tim
 | Single-owner refill | 4,133,078 | 4.054 | 4.760 |
 
 The memo tables recovered only 0.07% and 1.09% of scores, respectively. XCluster uses the single-owner refill, which needs no additional score storage. This comparison uses `b85d2c7` as the reference build.
+
+### Parallel scoring during merges
+
+On the same Gasch dataset and Mac, five measured runs per mode after warm-up used Apple Clang at `-O3`, four workers for the initial sweep, and NEON. All modes produced byte-identical CDT and GTR files.
+
+| Mode | Gene merges (s) | Wall time (s) |
+| --- | ---: | ---: |
+| Previous build (`0d1df36`) | 4.098 | 4.805 |
+| Current build, serial merge scoring | 4.147 | 4.838 |
+| Current build, four merge-scoring workers | 2.159 | 2.864 |
+
+Against the same build in serial mode, parallel merge scoring reduced merge time by 48% and total runtime by 41%. A separate instrumented run parallelized 18,762,443 of 18,834,453 new-centroid comparisons, with 4,133,078 refill comparisons still performed serially.
+
+```sh
+./cluster gasch.pcl --threads 4 --simd on --merge-threads 4 --output-stem parallel
+python3 tests/benchmark.py --input gasch.pcl --merge-threads 4 --repeats 5
+```
 
 ## License
 

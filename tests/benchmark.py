@@ -39,11 +39,14 @@ def main():
     parser.add_argument("--rows", type=int, default=4800)
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--merge-threads", type=int, help="Compare serial merges with this many merge workers")
     args = parser.parse_args()
     if args.rows < 2 or args.repeats < 1 or not 1 <= args.workers <= 64:
         parser.error("Require at least two rows, one repeat and 1–64 workers")
     if args.reference and args.legacy:
         parser.error("Choose either --reference or --legacy")
+    if args.merge_threads is not None and (args.legacy or not 2 <= args.merge_threads <= 64):
+        parser.error("--merge-threads requires 2–64 workers and cannot be used with --legacy")
     binary = args.binary.resolve()
     workers = str(args.workers)
     modes = [
@@ -52,12 +55,24 @@ def main():
         ("simd", binary, ["-v", "1"]),
         ("combined", binary, ["-j", workers, "-v", "1"]),
     ]
-    if args.reference:
+    if args.merge_threads is not None:
+        options = ["-j", workers, "-v", "1"]
+        modes = [
+            ("serial-merge", binary, options),
+            ("parallel-merge", binary, [*options, "--merge-threads", str(args.merge_threads)]),
+        ]
+        if args.reference:
+            modes.insert(0, ("reference", args.reference.resolve(), options))
+        comparison = "reference" if args.reference else "serial-merge"
+    elif args.reference:
         options = ["-j", workers, "-v", "1"]
         modes = [("reference", args.reference.resolve(), options), ("combined", binary, options)]
+        comparison = "reference"
     elif args.legacy:
         modes.insert(0, ("legacy", args.legacy.resolve(), []))
-    comparison = "reference" if args.reference else "scalar"
+        comparison = "scalar"
+    else:
+        comparison = "scalar"
     samples = {stem: [] for stem, _, _ in modes}
     with tempfile.TemporaryDirectory() as scratch:
         dataset = Path(scratch) / "input.pcl"
@@ -92,10 +107,10 @@ def main():
                     else:
                         raise RuntimeError(f"{stem}.{suffix} differs from {comparison}")
     print(f"{row_count} rows, {args.repeats} measured runs, {workers} workers")
-    print("mode       wall (s)    initial pairs (s)    gene merges (s)")
+    print(f"{'mode':14} {'wall (s)':>10} {'initial pairs (s)':>20} {'gene merges (s)':>17}")
     for stem, timings in samples.items():
         wall, pairs, merges = (statistics.median(column) for column in zip(*timings))
-        print(f"{stem:8} {wall:10.3f} {pairs:20.3f} {merges:17.3f}")
+        print(f"{stem:14} {wall:10.3f} {pairs:20.3f} {merges:17.3f}")
 
 
 if __name__ == "__main__":

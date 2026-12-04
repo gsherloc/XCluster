@@ -29,6 +29,7 @@ int gPartition=0; /* the method by which they want to partition the data */
 const char* gPrefix; /* if they want to pass in a unique identifier, as oppposed to using the filename */
 int  gUID=0; /* whether they passed in a unique identifier */
 int gThreads=1;
+int gMergeThreads=1;
 int gSimd=0;
 int gForce=0;
 int gHasSeed=0;

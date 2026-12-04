@@ -131,6 +131,7 @@ extern int gPartition;
 extern const char* gPrefix;
 extern int  gUID;
 extern int gThreads;
+extern int gMergeThreads;
 extern int gSimd;
 extern int gForce;
 extern int gHasSeed;
@@ -177,6 +178,16 @@ void	FreeCluster(clusterRec *cluster);
 void	FreeGeneRecords(nameRec *genes, int count);
 void	MakeCorrelations(clusterRec *cluster, float *dataMatrix, int numExperiments, float *eWeights,
 			 int total, char type, int matrixWidth);
+typedef struct MergeWorkers MergeWorkers;
+typedef struct {
+  const int *partners;
+  const float *scores;
+  int count;
+} MergeScores;
+MergeWorkers *StartMergeWorkers(clusterRec *cluster, float *matrix, int experiments,
+    float *weights, int width, char type, int capacity);
+MergeScores ScoreMergedNode(MergeWorkers *workers, int newNode, int remaining);
+void StopMergeWorkers(MergeWorkers *workers);
 float	CalculateCorrelation(int geneCounter, int comparedToCounter, float *dataMatrix, int numExperiments,
 			     float *eWeights, char type, int numGenes, clusterRec *cluster, int matrixWidth);
 void	CheckToInsert(clusterRec *cluster, int geneCounter, int comparedToCounter, float pearsonCorrelation);

@@ -4,7 +4,7 @@
 #include <limits.h>
 
 enum {
-  OPT_LOG2=256, OPT_SOM, OPT_SEED, OPT_FORCE, OPT_WEIGHT_GENES, OPT_WEIGHT_EXPERIMENTS
+  OPT_LOG2=256, OPT_SOM, OPT_SEED, OPT_FORCE, OPT_WEIGHT_GENES, OPT_WEIGHT_EXPERIMENTS, OPT_MERGE_THREADS
 };
 
 static const struct {
@@ -15,6 +15,7 @@ static const struct {
   {"metric", 'p'}, {"log2", OPT_LOG2}, {"som", OPT_SOM}, {"som-width", 'x'},
   {"som-height", 'y'}, {"kmeans", 'k'}, {"seed", OPT_SEED},
   {"output-stem", 'u'}, {"threads", 'j'}, {"simd", 'v'}, {"force", OPT_FORCE},
+  {"merge-threads", OPT_MERGE_THREADS},
   {"weight-genes", OPT_WEIGHT_GENES}, {"weight-experiments", OPT_WEIGHT_EXPERIMENTS}
 };
 
@@ -39,6 +40,7 @@ static void PrintHelp(FILE *stream){
     "  -u, --output-stem STEM                Name outputs STEM in the input directory\n"
     "  --force                               Replace existing output files\n"
     "  -j, --threads N                       Initial pair-scoring workers (1-64, default 1)\n"
+    "  --merge-threads N                     Score new tree nodes in parallel (1-64, default 1)\n"
     "  --simd on|off                          ARM64 gene acceleration (default off)\n"
     "                                         Other platforms use scalar scoring\n"
     "  -h, --help                            Show this help\n\n"
@@ -160,6 +162,7 @@ char *ParseOptions(int argc, char **argv, RunOptions *options){
     case 'l': gLogData=(int)OptionNumber(argument, value, 0, 1); break;
     case 'r': gRandomize=(int)OptionNumber(argument, value, 0, 1); randomizeSet=1; break;
     case 'j': gThreads=(int)OptionNumber(argument, value, 1, 64); break;
+    case OPT_MERGE_THREADS: gMergeThreads=(int)OptionNumber(argument, value, 1, 64); break;
     case 'v':
       gSimd=longForm ? OptionChoice(argument, value, toggle, 2) : (int)OptionNumber(argument, value, 0, 1);
       break;
