@@ -415,6 +415,23 @@ class ClusterIntegration(unittest.TestCase):
                     members.update(row[1] for row in self.read_table(partition.name)[1:])
                 self.assertEqual(members, collections.Counter(f"G{i}" for i in range(count)))
 
+    def test_euclidean_kmeans_recovers_empty_clusters_and_converges(self):
+        for rows, count in (
+            ([[2], [4]], 2),
+            ([[2], [2], [2]], 3),
+            ([[2, None], [None, None], [4, None], [None, 3]], 3),
+        ):
+            with self.subTest(rows=rows):
+                path = self.write_pcl(rows)
+                result = self.run_cluster(path, "--kmeans", count, "--seed", 42, "--metric", "euclidean")
+                self.assertIn("Converged", result.stdout)
+                members = []
+                for cluster in range(count):
+                    records = self.read_table(f"input_{count}_k{cluster}.cdt")[1:]
+                    self.assertTrue(records)
+                    members.extend(record[1] for record in records)
+                self.assertCountEqual(members, [f"G{i}" for i in range(len(rows))])
+
     def test_parallel_ties_preserve_serial_tree(self):
         profiles = [[1, 3, 5, None], [5, 3, 1, 2], [3, None, 2, 1]]
         rows = [profiles[index % len(profiles)] for index in range(185)]

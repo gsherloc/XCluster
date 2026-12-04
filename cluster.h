@@ -260,8 +260,6 @@ void MakeRandomSeeds(float *dataMatrix, clusterRec* cluster, int numExperiments,
 void MakeClusters(float *dataMatrix, clusterRec *cluster, int numExperiments, int k, int *centroidAssignments, 
 	float *eWeights, int *numInCentroids);
 
-int  AssignGenesToCentroids(float *dataMatrix, clusterRec *cluster, int numExperiments, int k, 
-	int *centroidAssignments, float *eWeights, int *numInCentroids);
 	
 void CalculateCentroids(float *dataMatrix, clusterRec *cluster, int numExperiments, int k, 
 	int *centroidAssignments);

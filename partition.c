@@ -1235,7 +1235,7 @@ void KMeansCluster(float *dataMatrix, clusterRec *cluster, int numExperiments, f
     centroidAssignments[i]=-1;
   }
 
-  numInCentroids=malloc(cluster->numGenes*sizeof(int));
+  numInCentroids=malloc(k*sizeof(int));
   if (numInCentroids==NULL) Error("Not enough memory for centroid assignments");
 
   MakeRandomSeeds(dataMatrix, cluster, numExperiments, k);
@@ -1282,95 +1282,80 @@ void MakeRandomSeeds(float *dataMatrix, clusterRec* cluster, int numExperiments,
 
 }
 
-/*
- * Function: MakeClusters
- * Usage :
- * --------------------------------------------------------------------
- * This function takes whatever dataMatrix was passed in, and makes k-means
- * clusters from it.  It then returns the 'quality' of the clusters to the
- * calling function.  The quality is just the average pearson correlation of
- * each gene to the centroid to which it is finally assigned.
- */
-
-void MakeClusters(float *dataMatrix, clusterRec *cluster, int numExperiments, int k, int *centroidAssignments,
-		   float *eWeights, int *numInCentroids){
-
-  int change=1;
-  int iteration=1;
-
-  /* now continually refine centroids until there's no change */
-
-  while(change){
-
-    printf("Assigning Genes to Centroids: iteration %d\n", iteration);
-
-    change=AssignGenesToCentroids(dataMatrix, cluster, numExperiments, k, centroidAssignments, eWeights, numInCentroids);
-    if (change){
-      CalculateCentroids(dataMatrix, cluster, numExperiments, k, centroidAssignments);
-    }
-
-    iteration++;
-
+static int HasComparableValues(const float *profile, const float *centroid,
+    const float *weights, int length){
+  int column;
+  for (column=0; column<length; ++column){
+    if (weights[column]>0 && !IsMissingValue(profile[column]) &&
+        !IsMissingValue(centroid[column])) return 1;
   }
-
-  printf("Converged\n");
-
+  return 0;
 }
 
-/*
- * Function : AssignGenesToCentroids
- * Usage :
- * ----------------------------------
- * This functions checks the contents of the current centroids, and determines to which
- * centroid a gene is most similar.  It then assigns that gene to belonging to that
- * centroid.
- */
-
-int  AssignGenesToCentroids(float *dataMatrix, clusterRec *cluster, int numExperiments, int k, int *centroidAssignments,
-			    float *eWeights, int *numInCentroids){
-
-  int gene;
-  int change=0;
-  int centroid;
-  float max;
-  int best;
-  float measure;
-
-  /* reset the number of genes assigned to each centroid */
-
-  for (centroid=0; centroid<k; centroid++){
-    numInCentroids[centroid]=0;
-  }
-
-  for (gene=0; gene<cluster->numGenes; gene++){ /* look at each gene */
-
-    max=-FLT_MAX;
-    best=0;
-
-    for (centroid=cluster->numGenes; centroid<cluster->numGenes+k; centroid++){ /* compare to each centroid */
-
-      measure=CalculateCorrelation(gene, centroid, dataMatrix, numExperiments, eWeights, 'G', cluster->numGenes, cluster, numExperiments);
-
-      if (measure>max){
-
-	max=measure;
-	best=centroid-cluster->numGenes;
-
+static void AssignGenesToCentroids(float *matrix, clusterRec *cluster, int experiments,
+    int k, float *weights, const int *previous, int *assignments, int *sizes, float *fit){
+  int gene, centroid;
+  memset(sizes, 0, (size_t)k*sizeof *sizes);
+  for (gene=0; gene<cluster->numGenes; ++gene){
+    int best=previous[gene]>=0 ? previous[gene] : 0;
+    float bestScore=-INFINITY;
+    for (centroid=0; centroid<k; ++centroid){
+      int centroidRow=cluster->numGenes+centroid;
+      float score;
+      if (!HasComparableValues(matrix+gene*experiments, matrix+centroidRow*experiments,
+          weights, experiments)) continue;
+      score=CalculateCorrelation(gene, centroidRow, matrix, experiments, weights, 'G',
+          cluster->numGenes, cluster, experiments);
+      if (score>bestScore || (score==bestScore && centroid==previous[gene])){
+        best=centroid;
+        bestScore=score;
       }
-
     }
-
-    numInCentroids[best]++;
-
-    if (centroidAssignments[gene]!=best){ /* see if the gene's assignment has changed */
-      change=1;                         /* record it if it has */
-      centroidAssignments[gene]=best;
-    }
-
+    assignments[gene]=best;
+    fit[gene]=bestScore;
+    ++sizes[best];
   }
+}
 
-  return change;
+static void FillEmptyClusters(int k, int genes, int *assignments, int *sizes, const float *fit){
+  int empty;
+  for (empty=0; empty<k; ++empty){
+    int gene, donor=-1;
+    if (sizes[empty]) continue;
+    for (gene=0; gene<genes; ++gene){
+      if (sizes[assignments[gene]]>1 && (donor<0 || fit[gene]<fit[donor])) donor=gene;
+    }
+    if (donor<0) Error("Could not fill empty k-means cluster %d", empty+1);
+    --sizes[assignments[donor]];
+    assignments[donor]=empty;
+    ++sizes[empty];
+  }
+}
 
+void MakeClusters(float *matrix, clusterRec *cluster, int experiments, int k,
+    int *assignments, float *weights, int *sizes){
+  enum { MAX_KMEANS_ITERATIONS=1000 };
+  size_t assignmentBytes=(size_t)cluster->numGenes*sizeof *assignments;
+  int *next=malloc(assignmentBytes);
+  float *fit=malloc((size_t)cluster->numGenes*sizeof *fit);
+  int iteration;
+  if (!next || !fit) Error("Not enough memory for k-means assignments");
+  for (iteration=1; iteration<=MAX_KMEANS_ITERATIONS; ++iteration){
+    printf("Assigning Genes to Centroids: iteration %d\n", iteration);
+    AssignGenesToCentroids(matrix, cluster, experiments, k, weights, assignments, next, sizes, fit);
+    FillEmptyClusters(k, cluster->numGenes, next, sizes, fit);
+    if (!memcmp(assignments, next, assignmentBytes)){
+      free(fit);
+      free(next);
+      puts("Converged");
+      return;
+    }
+    memcpy(assignments, next, assignmentBytes);
+    CalculateCentroids(matrix, cluster, experiments, k, assignments);
+  }
+  free(fit);
+  free(next);
+  Error("K-means did not converge after %d iterations", MAX_KMEANS_ITERATIONS);
 }
 
 /*
