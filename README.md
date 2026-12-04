@@ -2,6 +2,8 @@
 
 XCluster clusters tab-delimited microarray expression data and writes TreeView-compatible CDT, GTR and ATR files. The default run uses uncentered correlation to cluster genes. Centered correlation, Euclidean similarity, experiment clustering, k-means and self-organizing maps remain available.
 
+See the [user guide](USER_GUIDE.md) for PCL examples, clustering options, and output formats, and the [release notes](RELEASE_NOTES.md) for changes from the original and the latest benchmark.
+
 ```sh
 make
 ./cluster -h
@@ -11,7 +13,7 @@ make
 make test
 ```
 
-Build with a C11 compiler, Make and POSIX threads. Use `--help` for named options and their legacy short forms. Supply the PCL filename directly or use `-f` / `--input`. Use `--` before a positional filename that begins with a dash. Outputs go in the input directory. `--output-stem` (or `-u`) names a separate set of results, and `--force` explicitly replaces existing files. Hierarchical clustering checks for collisions before writing any of its output files. A write failure returns a nonzero exit status and can leave an incomplete file. The [XCluster manual](https://web.stanford.edu/group/sherlocklab/cluster.html) and [PCL tutorial](https://web.stanford.edu/group/sherlocklab/tutorial.html) describe the legacy formats.
+Build with a C11 compiler, Make and POSIX threads. Use `--help` for named options and their legacy short forms. Supply the PCL filename directly or use `-f` / `--input`. Use `--` before a positional filename that begins with a dash. Outputs go in the input directory. `--output-stem` (or `-u`) names a separate set of results, and `--force` explicitly replaces existing files. Hierarchical clustering checks for collisions before writing any of its output files. A write failure returns a nonzero exit status and can leave an incomplete file.
 
 `--seed N` makes SOM or k-means initialization repeatable on the same runtime. Legacy `-r 0` uses the runtime's default random sequence, and `-r 1` seeds from the clock. Options that have no meaning for the selected mode, such as SOM dimensions without SOM or centered correlation with Euclidean distance, now report an error.
 
@@ -25,7 +27,7 @@ SIMD defaults to `--simd auto`. ARM64 builds with NEON use it automatically for 
 
 ## Weighting
 
-XCluster follows the [Cluster 3.0 manual’s weighting and centroid rules](https://sources.debian.org/data/non-free/c/cluster3/1.59%2Bds-5/doc/cluster3.pdf#page=19). `EWEIGHT` weights observations when comparing genes and `GWEIGHT` weights observations when comparing experiments. A centroid averages the present values from its members at each position. The observation weights are applied when comparing that centroid with another profile.
+XCluster follows the [Cluster 3.0 manual’s weighting and centroid rules](https://sources.debian.org/data/non-free/c/cluster3/1.57-1/doc/cluster3.pdf#page=19). `EWEIGHT` weights observations when comparing genes and `GWEIGHT` weights observations when comparing experiments. A centroid averages the present values from its members at each position. The observation weights are applied when comparing that centroid with another profile.
 
 CDT output preserves the gene weights actually used and includes an EWEIGHT row in the displayed column order when any experiment weight differs from one. All-unit experiment weights remain implicit for compatibility with the historical CDT layout.
 
