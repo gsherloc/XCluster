@@ -33,8 +33,8 @@ static float WidePearson(const float *left, const float *right, const float *wei
   int index;
   if (centered){
     for (index=0; index<length; ++index){
-      double lhs=left[index*stride], rhs=right[index*stride];
-      if (lhs==NODATA || rhs==NODATA) continue;
+      float lhs=left[index*stride], rhs=right[index*stride];
+      if (IsMissingValue(lhs) || IsMissingValue(rhs)) continue;
       double weight=weights ? weights[index] : genes[index].rowWeight;
       if (!weight) continue;
       if (!totalWeight){
@@ -50,11 +50,10 @@ static float WidePearson(const float *left, const float *right, const float *wei
     rightMean/=totalWeight;
   }
   for (index=0; index<length; ++index){
-    double lhs=left[index*stride], rhs=right[index*stride];
-    if (lhs==NODATA || rhs==NODATA) continue;
+    float lhsValue=left[index*stride], rhsValue=right[index*stride];
+    if (IsMissingValue(lhsValue) || IsMissingValue(rhsValue)) continue;
     double weight=weights ? weights[index] : genes[index].rowWeight;
-    lhs=(lhs-leftOrigin)-leftMean;
-    rhs=(rhs-rightOrigin)-rightMean;
+    double lhs=(lhsValue-leftOrigin)-leftMean, rhs=(rhsValue-rightOrigin)-rightMean;
     leftSquares+=weight*lhs*lhs;
     rightSquares+=weight*rhs*rhs;
     products+=weight*lhs*rhs;
@@ -71,7 +70,7 @@ static float UncenteredGeneScore(const float *left, const float *right,
   int column;
   for (column=0; column<columns; ++column){
     float lhs=left[column], rhs=right[column];
-    if (lhs!=NODATA && rhs!=NODATA){
+    if (!IsMissingValue(lhs) && !IsMissingValue(rhs)){
       float weight=weights[column];
       float weightedLeft=weight*lhs, weightedRight=weight*rhs;
       leftSquares+=weightedLeft*lhs;
@@ -95,7 +94,7 @@ static float EuclideanScore(int left, int right, const float *matrix, int experi
   int stride=geneMode ? 1 : width;
   for (index=0; index<length; ++index){
     float first=lhs[index*stride], second=rhs[index*stride];
-    if (first!=NODATA && second!=NODATA){
+    if (!IsMissingValue(first) && !IsMissingValue(second)){
       double weight=geneMode ? weights[index] : cluster->genes[index].rowWeight;
       double difference=(double)first-second;
       sum+=weight*difference*difference;
@@ -134,16 +133,17 @@ float *CalculateDensityWeights(clusterRec *cluster, float *matrix, int experimen
 int ScoreFourGenes(const float *left, const float *right, int columns, int stride,
                    const float *weights, float scores[4]){
 #if defined(__aarch64__) && defined(__ARM_NEON)
-  const float32x4_t zero=vdupq_n_f32(0), missing=vdupq_n_f32(NODATA);
+  const float32x4_t zero=vdupq_n_f32(0);
+  const uint32x4_t missing=vdupq_n_u32(MISSING_VALUE_BITS);
   float32x4_t sum1=zero, sum2=zero, sum11=zero, sum22=zero, sum12=zero, count=zero;
   int column, lane;
   for (column=0; column<columns; ++column){
     float32x4_t lhs, rhs, weight, weightedLeft, weightedRight;
     uint32x4_t valid;
-    if (left[column]==NODATA) continue;
+    if (IsMissingValue(left[column])) continue;
     rhs=(float32x4_t){right[column], right[stride+column],
                     right[2*stride+column], right[3*stride+column]};
-    valid=vmvnq_u32(vceqq_f32(rhs, missing));
+    valid=vmvnq_u32(vceqq_u32(vreinterpretq_u32_f32(rhs), missing));
     lhs=vbslq_f32(valid, vdupq_n_f32(left[column]), zero);
     rhs=vbslq_f32(valid, rhs, zero);
     weight=vbslq_f32(valid, vdupq_n_f32(weights[column]), zero);
@@ -215,7 +215,7 @@ int ScoreFourGenes(const float *left, const float *right, int columns, int strid
 
 	 geneVal=*genePtr;
 	 cmpVal=*cmpPtr;
-	 if(geneVal!=NODATA && cmpVal!=NODATA){
+	 if(!IsMissingValue(geneVal) && !IsMissingValue(cmpVal)){
 	   colWeight=*colPtr;
 	   Sum1+=colWeight * geneVal;
 	   Sum2+=colWeight * cmpVal;
@@ -230,7 +230,7 @@ int ScoreFourGenes(const float *left, const float *right, int columns, int strid
 
 	 geneVal=dataMatrix[row*matrixWidth+geneCounter];
 	 cmpVal=dataMatrix[row*matrixWidth+comparedToCounter];
-	 if(geneVal!=NODATA && cmpVal!=NODATA){
+	 if(!IsMissingValue(geneVal) && !IsMissingValue(cmpVal)){
 	   colWeight=cluster->genes[row].rowWeight;
 	   Sum1+=colWeight * geneVal;
 	   Sum2+=colWeight * cmpVal;

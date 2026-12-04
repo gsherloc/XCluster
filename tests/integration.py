@@ -205,6 +205,30 @@ class ClusterIntegration(unittest.TestCase):
         result = self.run_cluster("-f", path, success=False)
         self.assertIn("Centroid sum exceeded the floating-point range", result.stderr)
 
+    def test_99999_is_a_measurement_in_scalar_simd_and_output(self):
+        rows = [[99999, None, 1], [1, 2, 5], [99999, 8, None], [3, None, 9], [4, 7, 2]]
+        path = self.write_pcl(rows)
+        self.run_cluster(path, "-e", 1)
+        self.run_cluster(path, "-e", 1, "--simd", "on", "--output-stem", "simd")
+        for profiles, prefix, suffix in (
+            (rows, "GENE", "gtr"), (list(zip(*rows)), "ARRY", "atr"),
+        ):
+            joins = self.assert_tree(f"input.{suffix}", {f"{prefix}{i}X" for i in range(len(profiles))})
+            self.assert_exhaustive_merges(profiles, [1]*len(profiles[0]), "uncentered", prefix, joins)
+            self.assertEqual(self.read_table(f"simd.{suffix}"), joins)
+        table = self.read_table("input.cdt")
+        gene_zero = next(record for record in table[2:] if record[1] == "G0")
+        self.assertEqual(dict(zip(table[0][4:], gene_zero[4:])),
+                         {"E0": "99999.00", "E1": "", "E2": "1.00"})
+
+    def test_centroid_at_99999_stays_present(self):
+        rows = [[99998], [100000], [100020]]
+        path = self.write_pcl(rows)
+        self.run_cluster(path, "--metric", "euclidean")
+        joins = self.assert_tree("input.gtr", {"GENE0X", "GENE1X", "GENE2X"})
+        self.assertEqual(float(joins[1][-1]), 1 - (100020 - 99999)**2)
+        self.assert_exhaustive_merges(rows, [1], "euclidean", "GENE", joins)
+
     def test_weighted_gene_correlation(self):
         cases = [
             ([1, None, -3, 4, 8], [2, 20, -1, -5, None], [1, 1, 0.5, 3, 1]),

@@ -130,10 +130,9 @@ float *FilterData(float *dataMatrix, clusterRec *cluster, int numExperiments, in
 
     experiment=0;
     seen=0; /* haven't seen a good piece of data yet */
-    max=NODATA;
-    min=NODATA; /* need to set max and min equal to each other */
+    max=min=0;
 
-    while (experiment<numExperiments && dataMatrix[gene*numExperiments+experiment]==NODATA){ /* find first good data point */
+    while (experiment<numExperiments && IsMissingValue(dataMatrix[gene*numExperiments+experiment])){ /* find first good data point */
 
       experiment++;
 
@@ -141,7 +140,7 @@ float *FilterData(float *dataMatrix, clusterRec *cluster, int numExperiments, in
 
     /* assign first good data point (if one exists) to min and max */
 
-    if (experiment<numExperiments && dataMatrix[gene*numExperiments+experiment]!=NODATA){
+    if (experiment<numExperiments && !IsMissingValue(dataMatrix[gene*numExperiments+experiment])){
       max=min=dataMatrix[gene*numExperiments+experiment]; /* assign max and min to the first good datapoint for the particular gene */
       seen++;
     }
@@ -156,7 +155,7 @@ float *FilterData(float *dataMatrix, clusterRec *cluster, int numExperiments, in
 
       value=dataMatrix[gene*numExperiments+experiment];
 
-      if (value==NODATA) continue; /* if no data, get the next value */
+      if (IsMissingValue(value)) continue; /* if no data, get the next value */
 
       seen++; /* record number of good values */
 
@@ -538,7 +537,7 @@ void PrintEvolutionFiles(char **evolutionFileNames, int numNodes, float *dataMat
 
     for (dataPoint=0; dataPoint<matrixWidth; dataPoint++){
 
-      if (dataMatrix[matrixOffset+file*matrixWidth+dataPoint]!=NODATA){
+      if (!IsMissingValue(dataMatrix[matrixOffset+file*matrixWidth+dataPoint])){
 
 	fprintf(current, "\t%f", dataMatrix[matrixOffset+file*matrixWidth+dataPoint]);
 
@@ -577,7 +576,7 @@ float PutGeneInDataMatrix(int matrixWidth, int matrixOffset, float *dataMatrix, 
 
     currValue=dataMatrix[matrixOffset+numNodes*matrixWidth+dataPoint];
 
-    if (currValue!=NODATA){
+    if (!IsMissingValue(currValue)){
 
       nodeLength+=currValue*currValue;
 
@@ -605,7 +604,7 @@ void NormalizeGene(int matrixWidth, int matrixOffset, float *dataMatrix, int nod
 
   for (dataPoint=0; dataPoint<matrixWidth; dataPoint++){
 
-    if (dataMatrix[matrixOffset+node*matrixWidth+dataPoint]!=NODATA){
+    if (!IsMissingValue(dataMatrix[matrixOffset+node*matrixWidth+dataPoint])){
 
       dataMatrix[matrixOffset+node*matrixWidth+dataPoint]/=nodeLength;
 
@@ -663,7 +662,7 @@ void AdjustNodes(int bestNode, SOM *SOMdesign, int iteration, int numNodes, int 
 
       for (val=0; val<numExperiments; val++){
 
-	if (dataMatrix[gene*matrixWidth+val]!=NODATA){
+	if (!IsMissingValue(dataMatrix[gene*matrixWidth+val])){
 
 	  /* move reference vector of node towards gene, one datapoint at a time */
 
@@ -1069,7 +1068,7 @@ void PrintOneLine(clusterRec *cluster, int geneNumber, FILE *outfile, float *dat
 
   for (column=0; column<matrixWidth; column++){
 
-    if (dataMatrix[geneNumber*matrixWidth+column]!=NODATA){
+    if (!IsMissingValue(dataMatrix[geneNumber*matrixWidth+column])){
       fprintf(outfile, "%.2f\t", dataMatrix[geneNumber*matrixWidth+column]);
 
     }else{
@@ -1415,7 +1414,7 @@ void CalculateCentroids(float *dataMatrix, clusterRec *cluster, int numExperimen
 
 	for (i=0; i<numExperiments; i++){ /* add in the data */
 
-	  if (dataMatrix[gene*numExperiments+i]!=NODATA){
+	if (!IsMissingValue(dataMatrix[gene*numExperiments+i])){
 
 	    total[i]+=dataMatrix[gene*numExperiments+i];
 	    numPoints[i]++;
@@ -1438,7 +1437,7 @@ void CalculateCentroids(float *dataMatrix, clusterRec *cluster, int numExperimen
 
       }else{ /* pretty unlikely, but nevertheless */
 
-	dataMatrix[matrixOffset+centroid*numExperiments+i]=NODATA;
+	dataMatrix[matrixOffset+centroid*numExperiments+i]=MissingValue();
 
       }
 
@@ -1592,7 +1591,7 @@ void LogTransformData(float *dataMatrix, int numGenes, int numExperiments, int m
 
     for (gene=0; gene<numGenes; gene++){
 
-      if (dataMatrix[gene*matrixWidth+experiment]!=NODATA){
+      if (!IsMissingValue(dataMatrix[gene*matrixWidth+experiment])){
 
 	if (dataMatrix[gene*matrixWidth+experiment]<=0){
 

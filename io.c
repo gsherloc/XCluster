@@ -474,7 +474,7 @@ void ReadOneLine(FILE *istream, float *dataMatrix, int numExperiments, int currL
       if (dataCol>=numExperiments) Error("There are more columns of data than expected on data line %d.  Only %d columns were expected.\n", currLine+1, numExperiments);
       if (tabCount==2){ /* a null data point exists, or there's a missing name */
 	if (currCol>2){
-	  dataMatrix[currLine*matrixWidth+dataCol]=NODATA;
+	  dataMatrix[currLine*matrixWidth+dataCol]=MissingValue();
 	  currCol++;
 	  dataCol++;
 	  tabCount=1;
@@ -527,7 +527,7 @@ void ReadOneLine(FILE *istream, float *dataMatrix, int numExperiments, int currL
       if (dataCol>=numExperiments) Error("There are more columns of data than expected on data line %d.  Only %d columns were expected, but %d were found.\n", currLine+1, numExperiments, dataCol+1);
       if(dataCol<numExperiments-1)Error("There are less columns of data than expected on data line %d.  %d columns were expected, but only %d were found.\n", currLine+1, numExperiments, dataCol+1);
       if (tabCount==2){ /* a null data point exists */
-	dataMatrix[currLine*matrixWidth+dataCol]=NODATA;
+	dataMatrix[currLine*matrixWidth+dataCol]=MissingValue();
       }else{
 	buffer[letter]='\0';
 	dataMatrix[currLine*matrixWidth+dataCol]=(float)(StringToReal(buffer));
@@ -711,7 +711,7 @@ void PrintLeaf(int geneNumber, int numExperiments, float *dataMatrix, clusterRec
 
   for (column=0; column<numExperiments; column++){
 
-    if (dataMatrix[geneNumber*matrixWidth+experimentOrder[column]]!=NODATA){
+    if (!IsMissingValue(dataMatrix[geneNumber*matrixWidth+experimentOrder[column]])){
       fprintf(outfile, "\t%.2f", dataMatrix[geneNumber*matrixWidth+experimentOrder[column]]);
     }else{
       fprintf(outfile, "\t");

@@ -8,6 +8,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
+#include <float.h>
+#include <stdint.h>
 #include <string.h>
 #include <stdarg.h>
 #include <time.h>
@@ -17,11 +19,27 @@
 
 #define CR	0x0D
 #define LF	0x0A
-#define NODATA 99999.00
+#define MISSING_VALUE_BITS UINT32_C(0x7fc00001)
 #define MAXBESTCORRELATIONS 13 /* keep track of up to the 13 best correlations */
 #define BOTH 1 /* these three #defines are used to indicate whether subtrees are compound nodes */
 #define LEFT 2
 #define RIGHT 3
+
+_Static_assert(sizeof(float)==sizeof(uint32_t) && FLT_RADIX==2 &&
+    FLT_MANT_DIG==24 && FLT_MAX_EXP==128, "XCluster requires IEEE binary32 float");
+
+static inline float MissingValue(void){
+  uint32_t bits=MISSING_VALUE_BITS;
+  float value;
+  memcpy(&value, &bits, sizeof value);
+  return value;
+}
+
+static inline int IsMissingValue(float value){
+  uint32_t bits;
+  memcpy(&bits, &value, sizeof bits);
+  return bits==MISSING_VALUE_BITS;
+}
 
 /************************************************ structs that are used to store data structures *****/
 

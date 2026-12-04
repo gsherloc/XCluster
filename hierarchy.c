@@ -535,10 +535,10 @@ void JoinNodes(int node1, int node2, int numExperiments, float *dataMatrix, clus
     }else{
       switch (type){
       case 'G':
-	dataMatrix[(maxNumber+nodeCounter-1)*matrixWidth+dataPoint]=NODATA;
+	dataMatrix[(maxNumber+nodeCounter-1)*matrixWidth+dataPoint]=MissingValue();
 	break;
       case 'E':
-	dataMatrix[dataPoint*matrixWidth+nodeCounter-1+maxNumber]=NODATA;
+	dataMatrix[dataPoint*matrixWidth+nodeCounter-1+maxNumber]=MissingValue();
 	break;
       }
     }
@@ -596,7 +596,7 @@ static void AddInSingleData(int node, float *dataMatrix, nodeRec *recArray, int 
 
     case 'G':
 
-      if (dataMatrix[node*matrixWidth+dataPoint] !=NODATA){
+      if (!IsMissingValue(dataMatrix[node*matrixWidth+dataPoint])){
 
 	recArray[nodeCounter-1].summedData[dataPoint]+= dataMatrix[node*matrixWidth+dataPoint];
 	recArray[nodeCounter-1].dataWeights[dataPoint]+=1;
@@ -606,7 +606,7 @@ static void AddInSingleData(int node, float *dataMatrix, nodeRec *recArray, int 
 
     case 'E':
 
-      if (dataMatrix[dataPoint*matrixWidth+node]!=NODATA){
+      if (!IsMissingValue(dataMatrix[dataPoint*matrixWidth+node])){
 
 	recArray[nodeCounter-1].summedData[dataPoint]+=dataMatrix[dataPoint*matrixWidth+node];
 	recArray[nodeCounter-1].dataWeights[dataPoint]+=1;
