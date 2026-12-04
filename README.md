@@ -119,6 +119,14 @@ Against the same build in serial mode, parallel merge scoring reduced merge time
 python3 tests/benchmark.py --input gasch.pcl --merge-threads 4 --repeats 5
 ```
 
+### Cache refill experiment
+
+The merge profiler also reports time spent dispatching and scoring new centroids, total refill time, and the remaining cache upkeep time. With four merge-scoring workers on Gasch, three instrumented runs gave a median of 0.949 s for parallel new-centroid scoring, 0.684 s for refills and 0.501 s for other upkeep, including the last serial new-centroid comparisons. Of 4,133,078 refill comparisons, 3,983,629 (96%) occurred in 1,906 refills with at least 512 candidates. On the supplied 800-gene fixture, all refills together took about 2.5 ms.
+
+A local prototype reused the existing merge-worker pool for sufficiently large refills and kept serial cache insertion in the original order. It used a separate partner/score buffer so refill scoring could run while the main thread was replaying a new-centroid batch. The extra buffers take eight bytes per profile on the tested build, about 48 KiB on Gasch. One peak-resident-memory check increased by 96 KiB from about 14.9 MiB.
+
+Five alternating measurements after warm-up reduced median Gasch merge time from 2.192 s to 1.802 s (18%) and total runtime from 2.895 s to 2.506 s (13%). The sample's median merge time was 32.7 ms in both builds. CDT and GTR matched byte for byte on both datasets. The prototype was evaluated separately. Refills in the standard build still run serially.
+
 ## License
 
 The XCluster source and build and test scripts are available under the [MIT License](LICENSE). The supplied PCL, CDT and GTR fixtures have a separate publication status. Confirm permission to share those files before publishing the repository or any history that includes them.

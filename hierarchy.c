@@ -6,7 +6,9 @@
 
 static struct {
   double select, join, upkeep, sampledScore, sampledRefill;
+  double parallelScoring, refillTime;
   uint64_t newPairs, refillPairs, refills, scoreSamples, refillSamples, parallelPairs, parallelRounds;
+  uint64_t largeRefills, largeRefillPairs;
 } mergeProfile;
 
 static double ProfileTime(void){
@@ -42,31 +44,46 @@ static float ProfileCorrelation(int left, int right, float *matrix, int experime
 }
 
 static void PrintMergeProfile(char type){
+  double otherUpkeep=mergeProfile.upkeep-mergeProfile.parallelScoring-mergeProfile.refillTime;
   fprintf(stderr,
       "merge profile %c: select %.6fs, join %.6fs, upkeep %.6fs\n"
       "merge profile %c: %llu new pairs (%.6fs sampled across %llu), "
       "%llu refill pairs (%.6fs sampled across %llu), %llu refills\n"
-      "merge profile %c: %llu parallel pairs in %llu rounds\n",
+      "merge profile %c: %llu parallel pairs in %llu rounds (%.6fs)\n"
+      "merge profile %c: refills %.6fs, other upkeep %.6fs (serial new scoring and cache handling)\n"
+      "merge profile %c: %llu refills of at least 512 pairs (%llu pairs)\n",
       type, mergeProfile.select, mergeProfile.join, mergeProfile.upkeep, type,
       (unsigned long long)mergeProfile.newPairs, mergeProfile.sampledScore,
       (unsigned long long)mergeProfile.scoreSamples,
       (unsigned long long)mergeProfile.refillPairs, mergeProfile.sampledRefill,
       (unsigned long long)mergeProfile.refillSamples, (unsigned long long)mergeProfile.refills,
       type, (unsigned long long)mergeProfile.parallelPairs,
-      (unsigned long long)mergeProfile.parallelRounds);
+      (unsigned long long)mergeProfile.parallelRounds, mergeProfile.parallelScoring,
+      type, mergeProfile.refillTime, otherUpkeep,
+      type, (unsigned long long)mergeProfile.largeRefills, (unsigned long long)mergeProfile.largeRefillPairs);
   memset(&mergeProfile, 0, sizeof mergeProfile);
 }
 
 #define MERGE_START() double mergeStart=ProfileTime()
 #define MERGE_EDGE(stage) ProfileMergeEdge(&mergeProfile.stage, &mergeStart)
-#define MERGE_REFILL() (++mergeProfile.refills)
+#define MERGE_REFILL_START() double refillStart=ProfileTime(); uint64_t refillBefore=mergeProfile.refillPairs
+#define MERGE_REFILL_END() do {                                                 \
+  uint64_t pairs=mergeProfile.refillPairs-refillBefore;                           \
+  ProfileMergeEdge(&mergeProfile.refillTime, &refillStart);                       \
+  ++mergeProfile.refills;                                                       \
+  if (pairs>=512){                                                             \
+    ++mergeProfile.largeRefills;                                                \
+    mergeProfile.largeRefillPairs+=pairs;                                        \
+  }                                                                            \
+} while (0)
 #define MERGE_REPORT(type) PrintMergeProfile(type)
 #define MERGE_SCORE(left, right, matrix, experiments, weights, type, cluster, width, refill) \
   ProfileCorrelation(left, right, matrix, experiments, weights, type, cluster, width, refill)
 #else
 #define MERGE_START() ((void)0)
 #define MERGE_EDGE(stage) ((void)0)
-#define MERGE_REFILL() ((void)0)
+#define MERGE_REFILL_START() ((void)0)
+#define MERGE_REFILL_END() ((void)0)
 #define MERGE_REPORT(type) ((void)0)
 #define MERGE_SCORE(left, right, matrix, experiments, weights, type, cluster, width, refill) \
   CalculateCorrelation(left, right, matrix, experiments, weights, type, \
@@ -109,9 +126,13 @@ static void UpdateMergeCorrelations(MergeWorkers *workers, clusterRec *cluster,
   int index;
   RetireMergePartner(&cluster->genes[left]);
   RetireMergePartner(&cluster->genes[right]);
+#ifdef XCLUSTER_PROFILE_MERGES
+  double parallelStart=ProfileTime();
+#endif
   MergeScores batch=ScoreMergedNode(workers, newNode, total-step-1);
   if (batch.count){
 #ifdef XCLUSTER_PROFILE_MERGES
+    ProfileMergeEdge(&mergeProfile.parallelScoring, &parallelStart);
     mergeProfile.newPairs+=(uint64_t)batch.count;
     mergeProfile.parallelPairs+=(uint64_t)batch.count;
     ++mergeProfile.parallelRounds;
@@ -981,7 +1002,7 @@ void DeleteOldNodesFromLists(clusterRec* cluster, correlationRec **node, int gen
 
     if(--(*numCorrelations)==0){ /* if we've run out of correlations for a gene */
 
-      MERGE_REFILL();
+      MERGE_REFILL_START();
       cluster->genes[current].last=NULL;
 
       for (count=current+1; count<(maxNumber+nodeCounter); count++){
@@ -996,6 +1017,7 @@ void DeleteOldNodesFromLists(clusterRec* cluster, correlationRec **node, int gen
 	}
       }
 
+      MERGE_REFILL_END();
     }
 
   }
