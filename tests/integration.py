@@ -4,6 +4,8 @@ import math
 import os
 from pathlib import Path
 import random
+import resource
+import signal
 import subprocess
 import sys
 import tempfile
@@ -469,6 +471,25 @@ class ClusterIntegration(unittest.TestCase):
         result = self.run_cluster(path, "--force", success=False)
         self.assertIn("would overwrite the input", result.stderr)
         self.assertEqual((self.directory / path).read_bytes(), original)
+
+    def test_write_errors_report_the_truncated_output(self):
+        rows = [[gene + column for column in range(90)] for gene in range(90)]
+        path = self.write_pcl(rows)
+
+        def limit_output_file():
+            signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+            resource.setrlimit(resource.RLIMIT_FSIZE, (1024, 1024))
+
+        for suffix, flags in (("gtr", []), ("atr", ["-g", "0", "-e", "1"]), ("cdt", ["-g", "0"])):
+            with self.subTest(suffix=suffix):
+                result = subprocess.run(
+                    [str(BINARY), "-f", path, "-u", suffix, *flags], cwd=self.directory,
+                    capture_output=True, text=True, timeout=30, preexec_fn=limit_output_file,
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(f"Could not write complete output file: {suffix}.{suffix}", result.stderr)
+                self.assertNotIn("Finished", result.stdout)
+                self.assertEqual((self.directory / f"{suffix}.{suffix}").stat().st_size, 1024)
 
 
 if __name__ == "__main__":

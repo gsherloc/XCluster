@@ -120,6 +120,7 @@ double	StringToReal(char *s);
 FILE	*OpenInFile(char *ifile);
 FILE	*OpenOutFile(char *ofile);
 FILE    *OpenForAppend(char *ofile);
+void CloseOutputFile(FILE *stream, const char *path);
 void CheckNewOutputFile(const char *path);
 void LogTransformData(float *dataMatrix, int numGenes, int numExperiments, int matrixWidth);
 

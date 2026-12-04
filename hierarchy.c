@@ -423,7 +423,7 @@ void ClusterNodes(clusterRec *cluster, float *dataMatrix, int numExperiments, fl
 
   PrintTreeFile(nodeRecArray, gtrFile, 'G', cluster->numGenes-1);
 
-  fclose (gtrFile);
+  CloseOutputFile(gtrFile, gtrFileName);
 
   printf("Done clustering genes\n");
   fflush(stdout);
@@ -1111,7 +1111,7 @@ void ClusterExperiments(clusterRec *cluster, float *dataMatrix, int numExperimen
 
   PrintTreeFile(arrayRecArray, atrFile, 'E', numExperiments-1);
 
-  fclose(atrFile);
+  CloseOutputFile(atrFile, atrFileName);
 
 }
 
@@ -1186,7 +1186,7 @@ void PrintCorrelations(clusterRec *cluster){
 
   }
 
-  fclose(outfile);
+  CloseOutputFile(outfile, "sortedCorrelations.txt");
   printf("Done Printing Correlations");
 
 }

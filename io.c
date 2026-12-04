@@ -189,6 +189,12 @@ FILE* OpenForAppend(char *ofile){
   return (ostream);
 }
 
+void CloseOutputFile(FILE *stream, const char *path){
+  int writeFailed=ferror(stream);
+  if (fclose(stream)==EOF || writeFailed)
+    Error("Could not write complete output file: %s", path);
+}
+
 /* Function: GetDataSize
  * Usage:GetDataSize(istream, &numExperiments, &numLines)
  * --------------------------------------------------
@@ -650,7 +656,7 @@ void PrintCDTFile(clusterRec *cluster, float *dataMatrix, int numExperiments, no
 
 
 
-  fclose(outfile);
+  CloseOutputFile(outfile, cdtFileName);
 
   printf("Done outputting\n");
   fflush(stdout);

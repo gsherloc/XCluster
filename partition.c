@@ -258,7 +258,7 @@ float *FilterData(float *dataMatrix, clusterRec *cluster, int numExperiments, in
   }
 
 
-  fclose(filteredFile);
+  CloseOutputFile(filteredFile, filteredName);
   free(prefix);
   free(filteredName);
   FreeGeneRecords(cluster->genes, numGenes);
@@ -460,7 +460,7 @@ void MakeEvolutionFileNames(char **fileNames, int numNodes, char *ifile, SOM* SO
 
     current=OpenOutFile(fileNames[i]);
 
-    fclose(current);               /* because FOPEN_MAX is set to 32, 1st clear files
+    CloseOutputFile(current, fileNames[i]); /* because FOPEN_MAX is set to 32, 1st clear files
 				    * then later we will append to them */
   }
 
@@ -551,7 +551,7 @@ void PrintEvolutionFiles(char **evolutionFileNames, int numNodes, float *dataMat
     }
 
     fprintf(current, "\n");
-    fclose(current);
+    CloseOutputFile(current, evolutionFileNames[file]);
 
   }
 
@@ -745,7 +745,7 @@ int *SortSOMData(int numExperiments, float *dataMatrix, int numGenes, int numNod
 
     }
 
-    fclose(current);
+    CloseOutputFile(current, correlationFilenames[bestHits[gene]]);
 
   }
 
@@ -789,7 +789,7 @@ void MakeCorrelationFileNames(char **fileNames, char *ifile, int numNodes, SOM *
 
     current=OpenOutFile(fileNames[i]);
 
-    fclose(current);               /* because FOPEN_MAX is set to 32, 1st clear files
+    CloseOutputFile(current, fileNames[i]); /* because FOPEN_MAX is set to 32, 1st clear files
 				    * then later we will append to them */
   }
 
@@ -903,7 +903,7 @@ void PrintSOMOrganization(int numNodes, int *bestHits, int numExperiments, char 
 
       }
 
-      fclose(current);
+      CloseOutputFile(current, cdtFileName);
 
       free (cdtFileName);
       free (atrFileName);
@@ -978,7 +978,7 @@ void PrintSomData(float *dataMatrix, int numNodes, int matrixWidth, int numGenes
 
   }
 
-  fclose(somFile);
+  CloseOutputFile(somFile, somFileName);
   free(prefix);
   free(somFileName);
 
@@ -1521,7 +1521,7 @@ void OrganizeKClusters(int *centroidAssignments, int *numInCentroid, int numExpe
 
       }
 
-      fclose(current);
+      CloseOutputFile(current, cdtFileName);
 
       free (cdtFileName);
       free (atrFileName);
