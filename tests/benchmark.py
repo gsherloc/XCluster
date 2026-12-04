@@ -8,6 +8,10 @@ import time
 
 
 def run(binary, dataset, stem, options):
+    for suffix in ("cdt", "gtr"):
+        output = dataset.with_name(f"{stem}.{suffix}")
+        if output.exists():
+            output.unlink()
     timing = {}
     start = time.perf_counter()
     with subprocess.Popen(

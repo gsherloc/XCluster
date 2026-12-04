@@ -99,6 +99,9 @@ void HierarchicallyCluster(char *ifile, int numExperiments, clusterRec *cluster,
   }
 
   MakeFileNames(ifile, &gtrFileName, &cdtFileName, &atrFileName);
+  CheckNewOutputFile(cdtFileName);
+  if (gShouldClusterGenes && cluster->numGenes>1) CheckNewOutputFile(gtrFileName);
+  if (gShouldClusterExperiments && numExperiments>1) CheckNewOutputFile(atrFileName);
 
   if (gShouldClusterGenes){
     if (cluster->numGenes > 1){ /* can't cluster if they only have one gene */

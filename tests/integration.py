@@ -55,9 +55,12 @@ class ClusterIntegration(unittest.TestCase):
         self.addCleanup(scratch.cleanup)
         self.directory = Path(scratch.name)
 
-    def run_cluster(self, *args, success=True):
+    def run_cluster(self, *args, success=True, force=True):
+        command = [str(BINARY), *map(str, args)]
+        if force and success:
+            command.insert(1, "--force")
         result = subprocess.run(
-            [str(BINARY), *map(str, args)], cwd=self.directory,
+            command, cwd=self.directory,
             capture_output=True, text=True, timeout=30,
         )
         if success:
@@ -406,6 +409,66 @@ class ClusterIntegration(unittest.TestCase):
                 (self.directory / path).write_bytes(malformed)
                 self.run_cluster("-f", path, success=False)
         self.assertFalse(list(self.directory.glob("*.cdt")))
+
+    def test_named_and_legacy_options_produce_same_outputs(self):
+        path = self.write_pcl([[2, 4, 8], [4, 2, 16], [8, 2, 1]], path="-data with spaces.pcl")
+        self.run_cluster("-f", path, "-g", 2, "-e", 1, "-j", 4, "-v", 1, "-l", 1, "-u", "legacy")
+        self.run_cluster("--genes=centered", "--experiments", "uncentered", "--metric", "correlation",
+                         "--threads=4", "--simd=on", "--log2", "--output-stem", "named", "--", path)
+        for suffix in ("cdt", "gtr", "atr"):
+            self.assertEqual(self.read_table(f"legacy.{suffix}"), self.read_table(f"named.{suffix}"))
+        self.assertIn("Partitioning", self.run_cluster("--input", path, "--help", force=False).stdout)
+
+    def test_invalid_option_combinations_are_reported_before_opening_input(self):
+        for flags, message in (
+            (["--seed", 1], "requires --som or --kmeans"),
+            (["--kmeans", 2, "-r", 0, "--seed", 1], "Choose either --seed or -r"),
+            (["--kmeans", 2, "--som-width", 2], "SOM dimensions require"),
+            (["--genes", "centered", "--metric", "euclidean"], "Centered modes require"),
+            (["--weight-genes", 1, 1], "requires experiment clustering"),
+            (["--genes", "off", "--weight-experiments", 1, 1], "requires gene clustering"),
+            (["--som", "--kmeans", 2], "Choose either --som or --kmeans"),
+            (["--kmeans", 2, "--seed=-1"], "Invalid value"),
+            (["--force=yes"], "does not take a value"),
+            (["--input", "other.pcl"], "just one input file"),
+        ):
+            with self.subTest(flags=flags):
+                result = self.run_cluster("absent.pcl", *flags, success=False)
+                self.assertIn(message, result.stderr)
+
+    def test_seed_repeats_partition_outputs(self):
+        path = self.write_pcl([[1, 4, 8], [2, 5, 1], [4, 1, 2], [8, 1, 5], [2, 8, 1]])
+        for flags in (["--kmeans", 3], ["--som", "--som-width=2", "--som-height=2"]):
+            with self.subTest(flags=flags):
+                self.run_cluster(path, "--output-stem", "first", "--seed", 42, *flags, force=False)
+                self.run_cluster("--input", path, "--output-stem", "second", "--seed=42", *flags, force=False)
+                def partition_files(stem):
+                    return {file.name[len(stem):]: file.read_bytes()
+                            for file in self.directory.glob(f"{stem}*")}
+                first = partition_files("first")
+                self.assertTrue(first)
+                self.assertEqual(first, partition_files("second"))
+                for file in self.directory.glob("first*"):
+                    file.unlink()
+                for file in self.directory.glob("second*"):
+                    file.unlink()
+
+    def test_existing_outputs_require_force_and_input_remains_protected(self):
+        path = self.write_pcl([[1, 2], [3, 5]])
+        cdt = self.directory / "input.cdt"
+        cdt.write_text("keep this result\n")
+        result = self.run_cluster(path, success=False)
+        self.assertIn("Use --force", result.stderr)
+        self.assertEqual(cdt.read_text(), "keep this result\n")
+        self.assertFalse((self.directory / "input.gtr").exists())
+        self.run_cluster(path, "--force", force=False)
+        self.assertIn("GID", cdt.read_text())
+        cdt.unlink()
+        original = (self.directory / path).read_bytes()
+        os.link(self.directory / path, cdt)
+        result = self.run_cluster(path, "--force", success=False)
+        self.assertIn("would overwrite the input", result.stderr)
+        self.assertEqual((self.directory / path).read_bytes(), original)
 
 
 if __name__ == "__main__":

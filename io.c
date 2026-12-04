@@ -1,6 +1,9 @@
 #include "cluster.h"
+#include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <float.h>
+#include <unistd.h>
 
 /* Function: OpenInFile
  * Usage: istream=OpenInFile(ifile)
@@ -21,15 +24,27 @@ FILE* OpenInFile(char *ifile){
   if ((istream = fopen(ifile, "rb")) == NULL){ /* Open the file OK? */
     Error("\nError opening input\n");		/* NO, say so */
   } /* end if */
+  if (fstat(fileno(istream), &inputFile)!=0 || !S_ISREG(inputFile.st_mode))
+    Error("Expected a regular input file: %s", ifile);
 
   return (istream);
 }
 
+static void CheckOutputIdentity(const char *path, const struct stat *output){
+  if (inputFile.st_dev==output->st_dev && inputFile.st_ino==output->st_ino)
+    Error("Output would overwrite the input file: %s", path);
+}
+
 static void CheckOutputPath(const char *path){
   struct stat output;
-  if (stat(path, &output)==0 && inputFile.st_dev==output.st_dev &&
-      inputFile.st_ino==output.st_ino)
-    Error("Output would overwrite the input file: %s", path);
+  if (stat(path, &output)==0) CheckOutputIdentity(path, &output);
+}
+
+void CheckNewOutputFile(const char *path){
+  struct stat output;
+  CheckOutputPath(path);
+  if (!gForce && lstat(path, &output)==0)
+    Error("Output already exists: %s. Use --force to replace it.", path);
 }
 
 /*
@@ -133,12 +148,24 @@ char *GetFilePrefix(char *ifile){
 
 FILE* OpenOutFile(char *ofile){
 
+  int descriptor;
   FILE *ostream;
+  struct stat output;
 
   CheckOutputPath(ofile);
-  if ((ostream = fopen(ofile, "w")) == NULL){ /* Open the file OK? */
-    Error("\nError opening output file: %s\n", ofile);		/* NO, say so */
-  } /* end if */
+  descriptor=open(ofile, O_WRONLY|O_CREAT|O_NONBLOCK|(gForce ? 0 : O_EXCL), 0666);
+  if (descriptor<0){
+    if (!gForce && errno==EEXIST)
+      Error("Output already exists: %s. Use --force to replace it.", ofile);
+    Error("Cannot open output file %s: %s", ofile, strerror(errno));
+  }
+  if (fstat(descriptor, &output)!=0 || !S_ISREG(output.st_mode))
+    Error("Expected a regular output file: %s", ofile);
+  CheckOutputIdentity(ofile, &output);
+  if (gForce && ftruncate(descriptor, 0)!=0)
+    Error("Cannot truncate output file %s: %s", ofile, strerror(errno));
+  ostream=fdopen(descriptor, "w");
+  if (!ostream) Error("Cannot open output stream %s: %s", ofile, strerror(errno));
   return (ostream);
 }
 

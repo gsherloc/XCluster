@@ -16,18 +16,7 @@
 
 
 #include "cluster.h"
-#include <errno.h>
-#include <limits.h>
-#include <float.h>
-
-static void PrintHelp(FILE *stream);
-typedef struct {
-  double cutoff;
-  double exponent;
-} DensityOptions;
-
-static char *ParseOptions(int argc, char **argv, int *x, int *y,
-    DensityOptions *geneDensity, DensityOptions *experimentDensity);
+#include "cli.h"
 
 int gLogData=0; /* whether to log transform the data */
 int kgCentered=0; /* keeps track of whether to use a centered metric for the genes */
@@ -41,6 +30,9 @@ const char* gPrefix; /* if they want to pass in a unique identifier, as oppposed
 int  gUID=0; /* whether they passed in a unique identifier */
 int gThreads=1;
 int gSimd=0;
+int gForce=0;
+int gHasSeed=0;
+unsigned int gSeed;
 
 int main(int argc, char *argv[]){
   
@@ -53,19 +45,13 @@ int main(int argc, char *argv[]){
   FILE	*istream;
   char **experimentNames;
   int matrixWidth;
-  int x=1, y=1; /* dimensions of SOM */
-  DensityOptions geneDensity={0}, experimentDensity={0};
+  RunOptions options={.width=1, .height=1};
+  int x, y;
   
   
-  if (argc==1){
-    PrintHelp(stderr);
-    return 1;
-  }
-  if (argc==2 && (!strcmp(argv[1], "-h") || !strcmp(argv[1], "--help"))){
-    PrintHelp(stdout);
-    return 0;
-  }
-  ifile=ParseOptions(argc, argv, &x, &y, &geneDensity, &experimentDensity);
+  ifile=ParseOptions(argc, argv, &options);
+  x=options.width;
+  y=options.height;
   
   istream=OpenInFile(ifile);
   
@@ -86,15 +72,15 @@ int main(int argc, char *argv[]){
     
   }
   
-  if (geneDensity.cutoff || experimentDensity.cutoff){
+  if (options.genes.cutoff || options.experiments.cutoff){
     float *geneWeights=NULL, *experimentWeights=NULL;
     int gene;
-    if (geneDensity.cutoff)
+    if (options.genes.cutoff)
       geneWeights=CalculateDensityWeights(&cluster, dataMatrix, numExperiments, eWeights,
-          matrixWidth, 'G', geneDensity.cutoff, geneDensity.exponent);
-    if (experimentDensity.cutoff)
+          matrixWidth, 'G', options.genes.cutoff, options.genes.exponent);
+    if (options.experiments.cutoff)
       experimentWeights=CalculateDensityWeights(&cluster, dataMatrix, numExperiments, eWeights,
-          matrixWidth, 'E', experimentDensity.cutoff, experimentDensity.exponent);
+          matrixWidth, 'E', options.experiments.cutoff, options.experiments.exponent);
     if (geneWeights){
       for (gene=0; gene<cluster.numGenes; ++gene) cluster.genes[gene].rowWeight=geneWeights[gene];
       free(geneWeights);
@@ -132,99 +118,6 @@ int main(int argc, char *argv[]){
   
 }
 
-static void PrintHelp(FILE *stream){
-  fputs(
-    "Usage: cluster -f FILE [options]\n"
-    "  -h       Show this help\n"
-    "  -f FILE  Tab-delimited PCL input\n"
-    "  -g 0|1|2 Gene clustering: off, uncentered (default), centered\n"
-    "  -e 0|1|2 Experiment clustering: off (default), uncentered, centered\n"
-    "  -p 0|1   Similarity: Euclidean or correlation (default)\n"
-    "  -l 0|1   Log2-transform input (default 0)\n"
-    "  -s 0|1   Self-organizing map (default 0)\n"
-    "  -x N     SOM width (default 1)\n"
-    "  -y N     SOM height (default 1)\n"
-    "  -k N     Partition into N k-means clusters\n"
-    "  -r 0|1   Seed partitioning from the clock (default 1)\n"
-    "  -u STEM  Name outputs STEM in the input directory\n"
-    "  -j N     Initial pairwise correlation workers (1-64, default 1)\n"
-    "  -v 0|1   SIMD gene correlations on ARM64 (default 0)\n"
-    "  --weight-genes CUTOFF EXPONENT        Calculate GWEIGHT for experiment comparisons\n"
-    "  --weight-experiments CUTOFF EXPONENT  Calculate EWEIGHT for gene comparisons\n",
-    stream);
-}
-
-static int OptionNumber(const char *option, const char *value, int min, int max){
-  char *end;
-  long number;
-  if (*value < '0' || *value > '9') Error("Invalid value for %s: %s", option, value);
-  errno=0;
-  number=strtol(value, &end, 10);
-  if (*end || errno || number<min || number>max)
-    Error("Invalid value for %s: %s", option, value);
-  return (int)number;
-}
-
-static char *ParseOptions(int argc, char **argv, int *x, int *y,
-    DensityOptions *geneDensity, DensityOptions *experimentDensity){
-  char *input=NULL;
-  int som=0, centroids=0;
-  int index;
-  for (index=1; index<argc; index+=2){
-    const char *option=argv[index];
-    const char *value;
-    int mode;
-    if (!strcmp(option, "--weight-genes") || !strcmp(option, "--weight-experiments")){
-      DensityOptions *density=!strcmp(option, "--weight-genes") ? geneDensity : experimentDensity;
-      if (argc-index<3) Error("%s requires a cutoff and an exponent", option);
-      density->cutoff=StringToReal(argv[index+1]);
-      density->exponent=StringToReal(argv[index+2]);
-      if (density->cutoff<=0 || density->exponent<0)
-        Error("%s requires a positive cutoff and a nonnegative exponent", option);
-      ++index;
-      continue;
-    }
-    if (strlen(option)!=2 || option[0]!='-') Error("Unknown option: %s", option);
-    if (argc-index<2) Error("Expected a value for %s. See -h.", option);
-    value=argv[index+1];
-    switch (option[1]){
-    case 'f': input=argv[index+1]; break;
-    case 'g':
-      mode=OptionNumber(option, value, 0, 2);
-      gShouldClusterGenes=mode!=0;
-      kgCentered=mode==2;
-      break;
-    case 'e':
-      mode=OptionNumber(option, value, 0, 2);
-      gShouldClusterExperiments=mode!=0;
-      keCentered=mode==2;
-      break;
-    case 'p': gUsePearson=OptionNumber(option, value, 0, 1); break;
-    case 'l': gLogData=OptionNumber(option, value, 0, 1); break;
-    case 'r': gRandomize=OptionNumber(option, value, 0, 1); break;
-    case 'j': gThreads=OptionNumber(option, value, 1, 64); break;
-    case 'v': gSimd=OptionNumber(option, value, 0, 1); break;
-    case 's': som=OptionNumber(option, value, 0, 1); break;
-    case 'x': *x=OptionNumber(option, value, 1, INT_MAX); break;
-    case 'y': *y=OptionNumber(option, value, 1, INT_MAX); break;
-    case 'k': centroids=OptionNumber(option, value, 1, INT_MAX); break;
-    case 'u':
-      if (!*value || strchr(value, '/')) Error("-u requires a filename stem");
-      gPrefix=value;
-      gUID=1;
-      break;
-    default: Error("Unknown option: %s. See -h.", option);
-    }
-  }
-  if (!input || !*input) Error("Specify an input file with -f. See -h.");
-  if (som && centroids) Error("Choose either SOM (-s 1) or k-means (-k)");
-  if ((som || centroids) && (geneDensity->cutoff || experimentDensity->cutoff))
-    Error("Automatic weighting requires hierarchical clustering");
-  if (som && *x>INT_MAX / *y) Error("SOM dimensions are too large");
-  gPartition=som ? 1 : (centroids ? 2 : 0);
-  if (centroids) *x=centroids;
-  return input;
-}
 
 /*
  * Function: Error

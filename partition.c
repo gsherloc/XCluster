@@ -2,6 +2,11 @@
 #include <limits.h>
 #include <float.h>
 
+static void SeedPartition(void){
+  if (gHasSeed) srand(gSeed);
+  else if (gRandomize) srand((unsigned int)time(NULL));
+}
+
 /*************************************************************************************************************
  *
  * SOM functions from here on down
@@ -284,9 +289,7 @@ void InitializeSOM(float *dataMatrix, clusterRec* cluster, SOM *SOMdesign, int n
   int numNodes=SOMdesign->x * SOMdesign->y;
   matrixOffset=cluster->numGenes*numExperiments;
 
-  if (gRandomize){
-    srand((int) time(NULL)); /* initialize pseudo random number generator using the time */
-  }
+  SeedPartition();
 
   for (currNode=0; currNode<numNodes; currNode++){
 
@@ -1262,9 +1265,7 @@ void MakeRandomSeeds(float *dataMatrix, clusterRec* cluster, int numExperiments,
   int matrixOffset;
   matrixOffset=cluster->numGenes*numExperiments;
 
-  if (gRandomize){
-    srand((int) time(NULL)); /* initialize pseudo random number generator using the time */
-  }
+  SeedPartition();
 
   for (currCentroid=0; currCentroid<k; currCentroid++){
 

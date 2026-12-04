@@ -5,12 +5,15 @@ XCluster clusters tab-delimited microarray expression data and writes TreeView-c
 ```sh
 make
 ./cluster -h
-./cluster -f expression.pcl -g 2 -e 2
-./cluster -f expression.pcl -u parallel -j 4 -v 1
+./cluster expression.pcl --genes centered --experiments centered
+./cluster expression.pcl --output-stem parallel --threads 4 --simd on
+./cluster expression.pcl --output-stem partitions --kmeans 4 --seed 42
 make test
 ```
 
-Build with a C compiler, Make and POSIX threads. Outputs go in the input directory. Use `-u` to set a separate output stem for each run. The [XCluster manual](https://web.stanford.edu/group/sherlocklab/cluster.html) and [PCL tutorial](https://web.stanford.edu/group/sherlocklab/tutorial.html) describe the legacy formats.
+Build with a C compiler, Make and POSIX threads. Use `--help` for named options and their legacy short forms. Supply the PCL filename directly or use `-f` / `--input`. Use `--` before a positional filename that begins with a dash. Outputs go in the input directory. `--output-stem` (or `-u`) names a separate set of results, and `--force` explicitly replaces existing files. Hierarchical clustering checks for collisions before writing any of its output files. Partitioned runs write several files and may leave new files if a later write fails. The [XCluster manual](https://web.stanford.edu/group/sherlocklab/cluster.html) and [PCL tutorial](https://web.stanford.edu/group/sherlocklab/tutorial.html) describe the legacy formats.
+
+`--seed N` makes SOM or k-means initialization repeatable on the same runtime. Legacy `-r 0` uses the runtime's default random sequence, and `-r 1` seeds from the clock. Options that have no meaning for the selected mode, such as SOM dimensions without SOM or centered correlation with Euclidean distance, now report an error.
 
 Use `-j N` to opt into parallel scoring of the initial pair sweep. Workers share a bounded 1 MiB score buffer and replay scores on the main thread in legacy pair order. This preserves tie handling and the 13-entry per-profile correlation cache. The merge loop remains serial. Use `-v 1` to opt into ARM64 NEON for initial gene correlations. Each lane scores a different pair, with accumulations in experiment order. Other architectures, experiment correlations, Euclidean similarity and groups of fewer than four scores use the scalar path.
 

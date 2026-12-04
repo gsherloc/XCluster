@@ -40,9 +40,9 @@ awk -F '\t' '
 cmp input.cdt threaded.cdt
 cmp input.gtr threaded.gtr
 for workers in 1 4; do
-    "$binary" -f input.pcl -u simd -v 1 -j "$workers" >stdout.txt
-    cmp input.cdt simd.cdt
-    cmp input.gtr simd.gtr
+    "$binary" -f input.pcl -u "simd-$workers" -v 1 -j "$workers" >stdout.txt
+    cmp input.cdt "simd-$workers.cdt"
+    cmp input.gtr "simd-$workers.gtr"
 done
 "$binary" -f input.pcl -u centered -e 2 -g 2 >stdout.txt
 test "$(wc -l <centered.atr)" -eq 81

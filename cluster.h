@@ -96,6 +96,9 @@ extern const char* gPrefix;
 extern int  gUID;
 extern int gThreads;
 extern int gSimd;
+extern int gForce;
+extern int gHasSeed;
+extern unsigned int gSeed;
 
 /************************************************************** Function Prototypes ***************************/
 
@@ -117,6 +120,7 @@ double	StringToReal(char *s);
 FILE	*OpenInFile(char *ifile);
 FILE	*OpenOutFile(char *ofile);
 FILE    *OpenForAppend(char *ofile);
+void CheckNewOutputFile(const char *path);
 void LogTransformData(float *dataMatrix, int numGenes, int numExperiments, int matrixWidth);
 
 int		*MakeRandomOrder(int numGenes);
