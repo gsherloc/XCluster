@@ -886,7 +886,7 @@ void PrintSOMOrganization(int numNodes, int *bestHits, int numExperiments, char 
 
       current=OpenOutFile(cdtFileName);
 
-      PrintFirstLine(current, numExperiments, experimentNames, cluster);
+      PrintFirstLine(current, numExperiments, experimentNames, cluster, eWeights);
 
       if (numInSOM[file]){
 
@@ -1028,7 +1028,8 @@ void MakeSOMFileNames(char **fileNames, char *ifile, int numNodes, SOM *SOMdesig
  * several places.
  */
 
-void PrintFirstLine(FILE* outfile, int numExperiments, char** experimentNames, clusterRec* cluster){
+void PrintFirstLine(FILE* outfile, int numExperiments, char** experimentNames,
+                    clusterRec* cluster, const float *experimentWeights){
 
   int i;
 
@@ -1041,6 +1042,7 @@ void PrintFirstLine(FILE* outfile, int numExperiments, char** experimentNames, c
   }
 
   fprintf(outfile, "\n");
+  PrintExperimentWeights(outfile, numExperiments, experimentWeights, NULL);
 
 }
 
@@ -1055,16 +1057,9 @@ void PrintFirstLine(FILE* outfile, int numExperiments, char** experimentNames, c
 void PrintOneLine(clusterRec *cluster, int geneNumber, FILE *outfile, float *dataMatrix, int matrixWidth){
 
   int column;
-
-  if (cluster->genes[geneNumber].name!=NULL){
-
-    fprintf(outfile, "GENE0X\t%s\t%s\t1\t", cluster->genes[geneNumber].orf, cluster->genes[geneNumber].name);
-
-  }else{
-
-    fprintf(outfile, "GENE0X\t%s\t\t1\t", cluster->genes[geneNumber].orf);
-
-  }
+  const nameRec *gene=&cluster->genes[geneNumber];
+  fprintf(outfile, "GENE0X\t%s\t%s\t%.9g\t",
+      gene->orf ? gene->orf : "", gene->name ? gene->name : "", gene->rowWeight);
 
   for (column=0; column<matrixWidth; column++){
 
@@ -1489,7 +1484,7 @@ void OrganizeKClusters(int *centroidAssignments, int *numInCentroid, int numExpe
 
       current=OpenOutFile(cdtFileName);
 
-      PrintFirstLine(current, numExperiments, experimentNames, cluster);
+      PrintFirstLine(current, numExperiments, experimentNames, cluster, eWeights);
 
       if (numInCentroid[centroid]){
 

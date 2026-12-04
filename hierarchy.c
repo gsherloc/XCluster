@@ -142,7 +142,8 @@ void HierarchicallyCluster(char *ifile, int numExperiments, clusterRec *cluster,
   }
 
 
-  PrintCDTFile(cluster, dataMatrix, numExperiments, nodeRecArray, experimentNames, experimentOrder, cdtFileName, matrixWidth, experimentsWereClustered);
+  PrintCDTFile(cluster, dataMatrix, numExperiments, nodeRecArray, experimentNames, experimentOrder,
+      cdtFileName, matrixWidth, experimentsWereClustered, eWeights);
 
   /* now clean up memory */
   free (cdtFileName);

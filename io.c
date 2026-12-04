@@ -606,7 +606,8 @@ void FreeCluster(clusterRec *cluster){
  */
 
 void PrintCDTFile(clusterRec *cluster, float *dataMatrix, int numExperiments, nodeRec *nodeRecArray, char **experimentNames,
-		  int *experimentOrder, char *cdtFileName, int matrixWidth, int experimentsWereClustered){
+		  int *experimentOrder, char *cdtFileName, int matrixWidth, int experimentsWereClustered,
+		  const float *experimentWeights){
 
   FILE *outfile;
   int i;
@@ -640,6 +641,8 @@ void PrintCDTFile(clusterRec *cluster, float *dataMatrix, int numExperiments, no
 
   }
 
+  PrintExperimentWeights(outfile, numExperiments, experimentWeights, experimentOrder);
+
   if (gShouldClusterGenes){
 
     PrintLeaves(&(nodeRecArray[cluster->numGenes-2]), numExperiments, dataMatrix, cluster, outfile,  experimentOrder, matrixWidth);
@@ -661,6 +664,17 @@ void PrintCDTFile(clusterRec *cluster, float *dataMatrix, int numExperiments, no
   printf("Done outputting\n");
   fflush(stdout);
 
+}
+
+void PrintExperimentWeights(FILE *outfile, int numExperiments,
+                            const float *weights, const int *order){
+  int column=0;
+  while (column<numExperiments && weights[column]==1) ++column;
+  if (column==numExperiments) return;
+  fputs("EWEIGHT\t\t\t", outfile);
+  for (column=0; column<numExperiments; ++column)
+    fprintf(outfile, "\t%.9g", weights[order ? order[column] : column]);
+  fputc('\n', outfile);
 }
 
 /*
@@ -687,26 +701,17 @@ void PrintLeaves(nodeRec *tree, int numExperiments, float *dataMatrix, clusterRe
  * Function: PrintLeaf
  * Usage: PrintLeaf(tree->joiningCorr, numExperiments, dataMatrix, cluster, outfile,  experimentOrder)
  * ----------------------------------------------------------------------------
- * This function prints out the gene number, the orf and SGD name, the row weight
- * (at the moment it just uses 1 as the row weight), and then the experimental
+ * This function prints out the gene number, the orf and SGD name, the row weight,
+ * and then the experimental
  * data for a single gene, at a leaf in the tree.
  */
 
 void PrintLeaf(int geneNumber, int numExperiments, float *dataMatrix, clusterRec *cluster, FILE *outfile, int *experimentOrder, int matrixWidth){
 
   int column;
-
-  if (cluster->genes[geneNumber].orf!=NULL){
-    fprintf(outfile, "GENE%dX\t%s\t", geneNumber, cluster->genes[geneNumber].orf);
-  }else{
-    fprintf(outfile, "GENE%dX\t\t", geneNumber);
-  }
-
-  if (cluster->genes[geneNumber].name!=NULL){
-    fprintf(outfile, "%s\t1", cluster->genes[geneNumber].name);
-  }else{
-    fprintf(outfile, "\t1");
-  }
+  const nameRec *gene=&cluster->genes[geneNumber];
+  fprintf(outfile, "GENE%dX\t%s\t%s\t%.9g", geneNumber,
+      gene->orf ? gene->orf : "", gene->name ? gene->name : "", gene->rowWeight);
 
 
   for (column=0; column<numExperiments; column++){

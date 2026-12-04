@@ -189,7 +189,9 @@ void 	DeleteOldNodesFromLists(clusterRec *cluster, correlationRec **node, int ge
 				int current, int matrixWidth, char type, int maxNumber);
 void 	PrintCDTFile(clusterRec *cluster, float *dataMatrix, int numExperiments, nodeRec *nodeRecArray, 
 		     char **experimentNames, int *experimentOrder, char *cdtFileName, int matrixWidth, 
-		     int experimentsWereClustered);
+		     int experimentsWereClustered, const float *experimentWeights);
+void PrintExperimentWeights(FILE *outfile, int numExperiments,
+                            const float *weights, const int *order);
 void 	PrintLeaves(nodeRec *tree, int numExperiments, float *dataMatrix, clusterRec *cluster, FILE *outfile, 
 		    int * experimentOrder, int matrixWidth);
 void 	PrintLeaf(int correlation, int numExperiments, float *dataMatrix, clusterRec *cluster, FILE *outfile, 
@@ -246,7 +248,8 @@ void PrintSOMOrganization(int numNodes, int *bestHits, int numExperiments, char 
 						 
 void PrintSomData(float *dataMatrix, int numNodes, int matrixWidth, int numGenes, char *ifile, SOM *SOMdesign);
 
-void PrintFirstLine(FILE* outfile, int numExperiments, char** experimentNames, clusterRec* cluster);
+void PrintFirstLine(FILE* outfile, int numExperiments, char** experimentNames,
+                    clusterRec* cluster, const float *experimentWeights);
 
 void PrintOneLine(clusterRec *cluster, int geneNumber, FILE *outfile, float *dataMatrix, int matrixWidth);
 

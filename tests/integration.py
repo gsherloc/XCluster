@@ -432,6 +432,29 @@ class ClusterIntegration(unittest.TestCase):
                     members.extend(record[1] for record in records)
                 self.assertCountEqual(members, [f"G{i}" for i in range(len(rows))])
 
+    def test_cdt_preserves_gene_and_experiment_weights(self):
+        rows = [[1, 4, 8], [2, 5, 1], [4, 1, 2], [8, 1, 5]]
+        gene_weights, experiment_weights = [0.5, 2, 0, 1.25], [0.5, 2, 1.25]
+        path = self.write_pcl(rows, experiment_weights, gene_weights)
+
+        def cdt_gene_weights(filename):
+            header, *records = self.read_table(filename)
+            weights = next(record for record in records if record[0] == "EWEIGHT")
+            self.assertEqual(weights[:4], ["EWEIGHT", "", "", ""])
+            self.assertEqual(dict(zip(header[4:], map(float, weights[4:]))),
+                             {f"E{i}": weight for i, weight in enumerate(experiment_weights)})
+            return {record[1]: float(record[3]) for record in records if record[0].startswith("GENE")}
+
+        self.run_cluster(path, "--experiments", "uncentered")
+        expected = {f"G{i}": weight for i, weight in enumerate(gene_weights)}
+        self.assertNotEqual(self.read_table("input.cdt")[0][4:], ["E0", "E1", "E2"])
+        self.assertEqual(cdt_gene_weights("input.cdt"), expected)
+        self.run_cluster(path, "--kmeans", 4, "--seed", 42)
+        partitions = {}
+        for index in range(4):
+            partitions.update(cdt_gene_weights(f"input_4_k{index}.cdt"))
+        self.assertEqual(partitions, expected)
+
     def test_parallel_ties_preserve_serial_tree(self):
         profiles = [[1, 3, 5, None], [5, 3, 1, 2], [3, None, 2, 1]]
         rows = [profiles[index % len(profiles)] for index in range(185)]
