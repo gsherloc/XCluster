@@ -1,4 +1,5 @@
 import argparse
+from functools import lru_cache
 from pathlib import Path
 import shutil
 import statistics
@@ -30,6 +31,26 @@ def run(binary, dataset, stem, options):
     )
 
 
+@lru_cache(maxsize=None)
+def help_text(binary):
+    return subprocess.run([str(binary), "-h"], capture_output=True, text=True,
+                          timeout=5, check=True).stdout
+
+
+def scoring_options(binary, initial_threads, initial_simd, merge_threads=1, merge_simd=False):
+    help_output = help_text(binary)
+    options = ["-j", str(initial_threads), "-v", str(int(initial_simd))]
+    if "--merge-threads" in help_output:
+        options += ["--merge-threads", str(merge_threads)]
+    elif merge_threads != 1:
+        raise ValueError(f"{binary} does not support merge workers")
+    if "--merge-simd" in help_output:
+        options += ["--merge-simd", "on" if merge_simd else "off"]
+    elif merge_simd:
+        raise ValueError(f"{binary} does not support SIMD merge scoring")
+    return options
+
+
 def main():
     parser = argparse.ArgumentParser(description="Time initial scoring and gene clustering")
     parser.add_argument("--legacy", type=Path)
@@ -52,34 +73,35 @@ def main():
     if args.merge_simd and args.merge_threads is None:
         parser.error("--merge-simd requires --merge-threads")
     binary = args.binary.resolve()
-    workers = str(args.workers)
+    workers = args.workers
     modes = [
-        ("scalar", binary, []),
-        ("threads", binary, ["-j", workers]),
-        ("simd", binary, ["-v", "1"]),
-        ("combined", binary, ["-j", workers, "-v", "1"]),
+        ("scalar", binary, scoring_options(binary, 1, False)),
+        ("threads", binary, scoring_options(binary, workers, False)),
+        ("simd", binary, scoring_options(binary, 1, True)),
+        ("combined", binary, scoring_options(binary, workers, True)),
     ]
     if args.merge_simd:
-        options = ["-j", workers, "-v", "1", "--merge-threads", str(args.merge_threads)]
         modes = [
-            ("scalar-merge", binary, options),
-            ("neon-merge", binary, [*options, "--merge-simd", "on"]),
+            ("scalar-merge", binary, scoring_options(binary, workers, True, args.merge_threads)),
+            ("neon-merge", binary, scoring_options(binary, workers, True, args.merge_threads, True)),
         ]
         if args.reference:
-            modes.insert(0, ("reference", args.reference.resolve(), options))
+            reference = args.reference.resolve()
+            modes.insert(0, ("reference", reference, scoring_options(reference, workers, True, args.merge_threads)))
         comparison = "reference" if args.reference else "scalar-merge"
     elif args.merge_threads is not None:
-        options = ["-j", workers, "-v", "1"]
         modes = [
-            ("serial-merge", binary, options),
-            ("parallel-merge", binary, [*options, "--merge-threads", str(args.merge_threads)]),
+            ("serial-merge", binary, scoring_options(binary, workers, True)),
+            ("parallel-merge", binary, scoring_options(binary, workers, True, args.merge_threads)),
         ]
         if args.reference:
-            modes.insert(0, ("reference", args.reference.resolve(), options))
+            reference = args.reference.resolve()
+            modes.insert(0, ("reference", reference, scoring_options(reference, workers, True)))
         comparison = "reference" if args.reference else "serial-merge"
     elif args.reference:
-        options = ["-j", workers, "-v", "1"]
-        modes = [("reference", args.reference.resolve(), options), ("combined", binary, options)]
+        reference = args.reference.resolve()
+        modes = [("reference", reference, scoring_options(reference, workers, True)),
+                 ("combined", binary, scoring_options(binary, workers, True))]
         comparison = "reference"
     elif args.legacy:
         modes.insert(0, ("legacy", args.legacy.resolve(), []))

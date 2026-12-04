@@ -151,8 +151,8 @@ static inline void ScoreFourPearson(const float *fixed, const float *const group
     weight=vbslq_f32(valid, vdupq_n_f32(weights[column]), zero);
     weightedLeft=weight*lhs;
     weightedRight=weight*rhs;
-    sum1+=weightedLeft;
-    sum2+=weightedRight;
+    sum1+=weight*lhs;
+    sum2+=weight*rhs;
     sum11+=weightedLeft*lhs;
     sum22+=weightedRight*rhs;
     sum12+=weightedLeft*rhs;
@@ -167,6 +167,14 @@ static inline void ScoreFourPearson(const float *fixed, const float *const group
   }
 }
 #endif
+
+bool GeneSimdAvailable(void){
+#if defined(__aarch64__) && defined(__ARM_NEON)
+  return true;
+#else
+  return false;
+#endif
+}
 
 int ScoreFourGenes(const float *left, const float *right, int columns, int stride,
                    const float *weights, float scores[4]){

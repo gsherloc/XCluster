@@ -6,7 +6,7 @@ XCluster clusters tab-delimited microarray expression data and writes TreeView-c
 make
 ./cluster -h
 ./cluster expression.pcl --genes centered --experiments centered
-./cluster expression.pcl --output-stem parallel --threads 4 --simd on
+./cluster expression.pcl --output-stem parallel --threads 4
 ./cluster expression.pcl --output-stem partitions --kmeans 4 --seed 42
 make test
 ```
@@ -17,11 +17,11 @@ Build with a C11 compiler, Make and POSIX threads. Use `--help` for named option
 
 K-means repopulates empty clusters by moving a poorly matched member from a cluster with members to spare. Comparisons without shared, positively weighted measurements do not compete with valid scores. K-means reports an error if assignments have not stabilized within 1,000 iterations. SOM's early learning rate decreases linearly over the first 1,000 iterations. These corrections can change partition assignments for the same seed.
 
-Use `-j N` to opt into parallel scoring of the initial pair sweep. Workers share a bounded 1 MiB score buffer, and the main thread inserts scores into the cache in legacy pair order. Use `-v 1` to opt into ARM64 NEON for initial gene correlations. Each lane scores a different pair, with accumulations in experiment order. Other architectures, experiment correlations, Euclidean similarity and groups of fewer than four scores use the scalar path.
+Use `--threads N` (or `-j N`) to set the maximum worker count for both the initial pair sweep and scoring new centroids during merges. The default is one thread. The initial sweep uses a bounded 1 MiB score buffer, and the main thread inserts scores in legacy pair order.
 
-`--merge-threads N` separately opts into scoring a new centroid against the remaining profiles in parallel. A worker pool is reused for each clustered axis, with one thread by default. Merge selection, centroid construction, cache insertion and refills stay serial. The main thread applies the scores in the same order as the serial path. The code uses linear scratch storage for the scores and switches back to serial scoring for small rounds.
+`--merge-threads N` overrides the shared count for merge scoring, regardless of option order. Use `--merge-threads 1` to keep the merge phase single-threaded. A worker pool is reused for each clustered axis. Merge selection, centroid construction, cache insertion and refills stay serial. The main thread applies the scores in the same order as the serial path. The code uses linear scratch storage for the scores and switches back to serial scoring for small rounds.
 
-Use `--merge-simd on` with `--merge-threads N` to opt into ARM64 NEON for Pearson gene scores inside those merge workers. Each lane compares a different surviving gene or centroid with the newly formed centroid. Each pair keeps its scalar operand and accumulation order. Experiment merges, Euclidean scoring, small rounds, cache refills and unsupported platforms use scalar scoring.
+SIMD defaults to `--simd auto`. ARM64 builds with NEON use it automatically for the initial Pearson gene sweep and in parallel gene merge workers. Use `--simd off` (or `-v 0`) to disable it for both phases. `--merge-simd auto|on|off` overrides that setting for the merge workers. Each pair keeps its scalar operand and accumulation order. Experiment correlations, Euclidean scoring, small merge rounds, cache refills, and builds without NEON use scalar scoring.
 
 ## Weighting
 
@@ -117,7 +117,7 @@ On the same Gasch dataset and Mac, five measured runs per mode after warm-up use
 Against the same build in serial mode, parallel merge scoring reduced merge time by 48% and total runtime by 41%. A separate instrumented run parallelized 18,762,443 of 18,834,453 new-centroid comparisons, with 4,133,078 refill comparisons still performed serially.
 
 ```sh
-./cluster gasch.pcl --threads 4 --simd on --merge-threads 4 --output-stem parallel
+./cluster gasch.pcl --threads 4 --merge-simd off --output-stem parallel
 python3 tests/benchmark.py --input gasch.pcl --merge-threads 4 --repeats 5
 ```
 
@@ -134,7 +134,7 @@ Five alternating measurements after warm-up reduced median Gasch merge time from
 On Gasch, with four threads for each phase and initial NEON enabled, five measured runs after warm-up compared scalar and NEON scoring in the same merge worker pool. Median merge time dropped from **2.280 s to 1.709 s** (25%), and total time dropped from **3.006 s to 2.431 s** (19%). The supplied 800-gene sample changed from 33 ms to 31 ms in the merge phase across three measured runs. The CDT and GTR were byte-identical on both datasets, including against the preceding build (`de6b255`).
 
 ```sh
-./cluster gasch.pcl --threads 4 --simd on --merge-threads 4 --merge-simd on --output-stem vector
+./cluster gasch.pcl --threads 4 --output-stem vector
 python3 tests/benchmark.py --input gasch.pcl --merge-threads 4 --merge-simd --repeats 5
 ```
 

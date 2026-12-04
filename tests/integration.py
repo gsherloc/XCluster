@@ -481,16 +481,23 @@ class ClusterIntegration(unittest.TestCase):
         for flags in (["--genes", "centered", "--experiments", "centered"],
                       ["--metric", "euclidean", "--experiments", "uncentered"]):
             with self.subTest(flags=flags):
-                self.run_cluster(path, "-j", 4, "-v", 1, "-u", "serial", *flags)
+                self.run_cluster(path, "-j", 4, "-v", 1, "--merge-threads", 1,
+                                 "-u", "serial", *flags)
                 for merge_simd in ("off", "on"):
                     with self.subTest(merge_simd=merge_simd):
                         self.run_cluster(path, "-j", 4, "-v", 1, "-u", "parallel",
-                                         "--merge-threads", 4, "--merge-simd", merge_simd, *flags)
+                                 "--merge-threads", 4, "--merge-simd", merge_simd, *flags)
                         for suffix in ("atr", "cdt", "gtr"):
                             self.assertEqual(
                                 (self.directory / f"parallel.{suffix}").read_bytes(),
                                 (self.directory / f"serial.{suffix}").read_bytes(),
                             )
+                self.run_cluster(path, "--threads", 4, "-u", "shared", *flags)
+                for suffix in ("atr", "cdt", "gtr"):
+                    self.assertEqual(
+                        (self.directory / f"shared.{suffix}").read_bytes(),
+                        (self.directory / f"serial.{suffix}").read_bytes(),
+                    )
 
     def test_invalid_arguments_and_input(self):
         self.assertIn("Usage:", self.run_cluster("--help").stdout)

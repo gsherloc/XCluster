@@ -194,6 +194,7 @@ float	CalculateCorrelation(int geneCounter, int comparedToCounter, float *dataMa
 void	CheckToInsert(clusterRec *cluster, int geneCounter, int comparedToCounter, float pearsonCorrelation);
 int ScoreFourGenes(const float *left, const float *right, int columns, int stride,
                    const float *weights, float scores[4]);
+bool GeneSimdAvailable(void);
 int ScoreFourGenesAgainstCentroid(const float *matrix, int stride, const int genes[4],
     const float *centroid, int columns, const float *weights, float scores[4]);
 float *CalculateDensityWeights(clusterRec *cluster, float *matrix, int experiments,

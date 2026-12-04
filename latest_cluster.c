@@ -52,6 +52,10 @@ int main(int argc, char *argv[]){
   
   
   ifile=ParseOptions(argc, argv, &options);
+#ifdef XCLUSTER_PROFILE_MERGES
+  fprintf(stderr, "scoring config: initial threads %d, merge threads %d, initial SIMD %s, merge SIMD %s\n",
+      gThreads, gMergeThreads, gSimd ? "on" : "off", gMergeSimd ? "on" : "off");
+#endif
   x=options.width;
   y=options.height;
   

@@ -8,6 +8,8 @@ enum {
   OPT_MERGE_THREADS, OPT_MERGE_SIMD
 };
 
+enum { SIMD_OFF, SIMD_ON, SIMD_AUTO };
+
 static const struct {
   const char *name;
   int key;
@@ -41,11 +43,11 @@ static void PrintHelp(FILE *stream){
     "  -f, --input FILE                      Read a tab-delimited PCL file\n"
     "  -u, --output-stem STEM                Name outputs STEM in the input directory\n"
     "  --force                               Replace existing output files\n"
-    "  -j, --threads N                       Initial pair-scoring workers (1-64, default 1)\n"
-    "  --merge-threads N                     Score new tree nodes in parallel (1-64, default 1)\n"
-    "  --merge-simd on|off                   Use ARM64 NEON in gene merge workers (default off)\n"
-    "  --simd on|off                          ARM64 gene acceleration (default off)\n"
-    "                                         Other platforms use scalar scoring\n"
+    "  -j, --threads N                       Workers for both scoring phases (1-64, default 1)\n"
+    "  --merge-threads N                     Override the worker count for merge scoring\n"
+    "  --simd auto|on|off                     SIMD for both phases (default auto)\n"
+    "                                         ARM64 Pearson gene scores use NEON when available\n"
+    "  --merge-simd auto|on|off                Override SIMD for parallel merge scoring\n"
     "  -h, --help                            Show this help\n\n"
     "Legacy short options\n"
     "  -g 0|1|2  Genes: off, uncentered, centered\n"
@@ -107,9 +109,10 @@ static int FindOption(const char *name, size_t length){
 char *ParseOptions(int argc, char **argv, RunOptions *options){
   static const char *const axisModes[]={"off", "uncentered", "centered"};
   static const char *const metrics[]={"euclidean", "correlation"};
-  static const char *const toggle[]={"off", "on"};
+  static const char *const simdModes[]={"off", "on", "auto"};
   char *input=NULL;
   int som=0, centroids=0, dimensionsSet=0, randomizeSet=0, positional=0;
+  int mergeThreads=0, simdMode=SIMD_AUTO, mergeSimdMode=-1;
   int index;
   if (argc==1){
     PrintHelp(stderr);
@@ -165,10 +168,10 @@ char *ParseOptions(int argc, char **argv, RunOptions *options){
     case 'l': gLogData=(int)OptionNumber(argument, value, 0, 1); break;
     case 'r': gRandomize=(int)OptionNumber(argument, value, 0, 1); randomizeSet=1; break;
     case 'j': gThreads=(int)OptionNumber(argument, value, 1, 64); break;
-    case OPT_MERGE_THREADS: gMergeThreads=(int)OptionNumber(argument, value, 1, 64); break;
-    case OPT_MERGE_SIMD: gMergeSimd=OptionChoice(argument, value, toggle, 2); break;
+    case OPT_MERGE_THREADS: mergeThreads=(int)OptionNumber(argument, value, 1, 64); break;
+    case OPT_MERGE_SIMD: mergeSimdMode=OptionChoice(argument, value, simdModes, 3); break;
     case 'v':
-      gSimd=longForm ? OptionChoice(argument, value, toggle, 2) : (int)OptionNumber(argument, value, 0, 1);
+      simdMode=longForm ? OptionChoice(argument, value, simdModes, 3) : (int)OptionNumber(argument, value, 0, 1);
       break;
     case 's': som=(int)OptionNumber(argument, value, 0, 1); break;
     case 'x': options->width=(int)OptionNumber(argument, value, 1, INT_MAX); dimensionsSet=1; break;
@@ -192,7 +195,12 @@ char *ParseOptions(int argc, char **argv, RunOptions *options){
     }
   }
   if (!input) Error("Specify an input file. See --help.");
-  if (gMergeSimd && gMergeThreads<2) Error("--merge-simd on requires at least two merge threads");
+  gMergeThreads=mergeThreads ? mergeThreads : gThreads;
+  if (mergeSimdMode==SIMD_ON && gMergeThreads<2)
+    Error("--merge-simd on requires at least two merge threads");
+  gSimd=GeneSimdAvailable() && simdMode!=SIMD_OFF;
+  gMergeSimd=gMergeThreads>1 && GeneSimdAvailable() &&
+      (mergeSimdMode<0 ? simdMode : mergeSimdMode)!=SIMD_OFF;
   if (som && centroids) Error("Choose either --som or --kmeans");
   if (dimensionsSet && !som) Error("SOM dimensions require --som");
   if (gHasSeed && randomizeSet) Error("Choose either --seed or -r");

@@ -28,7 +28,7 @@ cmp single.pcl collision.cdt
 printf 'ID\tNAME\tGWEIGHT\tExp\r\nEWEIGHT\t\t\t1\r\nG1\t\t1\t2\r\nG2\t\t1\t2\r\n' >identical.pcl
 "$binary" -f identical.pcl -p 0 >stdout.txt
 awk -F '\t' 'NF != 4 || $4 != "1.000000" {exit 1} END {if (NR != 1) exit 1}' identical.gtr
-"$binary" -f input.pcl >stdout.txt
+"$binary" -f input.pcl --simd off >stdout.txt
 cmp "$fixtures/top800CellcycleGenes.cdt" input.cdt
 awk -F '\t' '
     NR == FNR { node[FNR]=$1 FS $2 FS $3; score[FNR]=$4; count=FNR; next }
@@ -36,22 +36,22 @@ awk -F '\t' '
         $4 !~ /^-?[0-9]+\.[0-9]+$/ || delta>0.000002 || delta< -0.000002) exit 1 }
     END { if (FNR!=count) exit 1 }
 ' "$fixtures/top800CellcycleGenes.gtr" input.gtr
-"$binary" -f input.pcl -u threaded -j 4 >stdout.txt
+"$binary" -f input.pcl -u threaded -j 4 --merge-threads 1 --simd off >stdout.txt
 cmp input.cdt threaded.cdt
 cmp input.gtr threaded.gtr
 for workers in 1 4; do
-    "$binary" -f input.pcl -u "simd-$workers" -v 1 -j "$workers" >stdout.txt
+    "$binary" -f input.pcl -u "simd-$workers" -v 1 -j "$workers" --merge-threads 1 >stdout.txt
     cmp input.cdt "simd-$workers.cdt"
     cmp input.gtr "simd-$workers.gtr"
 done
-"$binary" -f input.pcl -u centered -e 2 -g 2 >stdout.txt
+"$binary" -f input.pcl -u centered -e 2 -g 2 --simd off >stdout.txt
 test "$(wc -l <centered.atr)" -eq 81
 "$binary" -f input.pcl -u centered_simd -e 2 -g 2 -v 1 -j 4 >stdout.txt
 for extension in cdt gtr atr; do
     cmp "centered.$extension" "centered_simd.$extension"
 done
 awk 'BEGIN { FS=OFS="\t" } NR==2 { for (i=4; i<=NF; ++i) $i=(i%5)/3 } { print }' input.pcl >weighted.pcl
-"$binary" -f weighted.pcl -g 2 >stdout.txt
+"$binary" -f weighted.pcl -g 2 --simd off >stdout.txt
 "$binary" -f weighted.pcl -g 2 -v 1 -j 4 -u weighted_simd >stdout.txt
 cmp weighted.cdt weighted_simd.cdt
 cmp weighted.gtr weighted_simd.gtr

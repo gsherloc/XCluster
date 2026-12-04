@@ -14,16 +14,19 @@ cluster: $(OBJECTS)
 $(OBJECTS): cluster.h
 latest_cluster.o cli.o: cli.h
 
-.PHONY: clean test test-sanitize test-unit
+.PHONY: clean test test-sanitize test-unit test-profile
 clean:
 	rm -f cluster cluster-profile $(OBJECTS)
 
 cluster-profile: $(OBJECTS:.o=.c) cluster.h cli.h
 	$(CC) $(BUILD_CFLAGS) -DXCLUSTER_PROFILE_MERGES $(LDFLAGS) -o $@ $(OBJECTS:.o=.c) $(LDLIBS)
 
-test: cluster test-unit
+test: cluster test-unit test-profile
 	sh tests/regression.sh ./cluster
 	$(PYTHON) tests/integration.py ./cluster
+
+test-profile: cluster-profile
+	sh tests/thread_defaults.sh ./cluster-profile
 
 test-unit:
 	@set -eu; scratch=$$(mktemp -d); trap 'rm -rf "$$scratch"' EXIT; \
