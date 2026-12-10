@@ -132,7 +132,7 @@ float *CalculateDensityWeights(clusterRec *cluster, float *matrix, int experimen
 
 #if defined(__aarch64__) && defined(__ARM_NEON)
 static inline void ScoreFourPearson(const float *fixed, const float *const group[4],
-    bool fixedIsRight, int columns, const float *weights, float scores[4]){
+    bool fixedIsRight, bool centered, int columns, const float *weights, float scores[4]){
   const float32x4_t zero=vdupq_n_f32(0);
   const uint32x4_t missing=vdupq_n_u32(MISSING_VALUE_BITS);
   float32x4_t sum1=zero, sum2=zero, sum11=zero, sum22=zero, sum12=zero, count=zero;
@@ -151,8 +151,10 @@ static inline void ScoreFourPearson(const float *fixed, const float *const group
     weight=vbslq_f32(valid, vdupq_n_f32(weights[column]), zero);
     weightedLeft=weight*lhs;
     weightedRight=weight*rhs;
-    sum1+=weight*lhs;
-    sum2+=weight*rhs;
+    if (centered){
+      sum1+=weight*lhs;
+      sum2+=weight*rhs;
+    }
     sum11+=weightedLeft*lhs;
     sum22+=weightedRight*rhs;
     sum12+=weightedLeft*rhs;
@@ -160,10 +162,10 @@ static inline void ScoreFourPearson(const float *fixed, const float *const group
   }
   for (lane=0; lane<4; ++lane){
     scores[lane]=FinishPearson(sum1[lane], sum2[lane], sum11[lane], sum22[lane],
-                               sum12[lane], count[lane], kgCentered);
+                               sum12[lane], count[lane], centered);
     if (!isfinite(scores[lane]))
       scores[lane]=WidePearson(fixedIsRight ? group[lane] : fixed,
-          fixedIsRight ? fixed : group[lane], weights, NULL, columns, 1, kgCentered);
+          fixedIsRight ? fixed : group[lane], weights, NULL, columns, 1, centered);
   }
 }
 #endif
@@ -180,7 +182,8 @@ int ScoreFourGenes(const float *left, const float *right, int columns, int strid
                    const float *weights, float scores[4]){
 #if defined(__aarch64__) && defined(__ARM_NEON)
   const float *group[4]={right, right+stride, right+2*stride, right+3*stride};
-  ScoreFourPearson(left, group, false, columns, weights, scores);
+  if (kgCentered) ScoreFourPearson(left, group, false, true, columns, weights, scores);
+  else ScoreFourPearson(left, group, false, false, columns, weights, scores);
   return 1;
 #else
   (void)left;
@@ -198,7 +201,8 @@ int ScoreFourGenesAgainstCentroid(const float *matrix, int stride, const int gen
 #if defined(__aarch64__) && defined(__ARM_NEON)
   const float *group[4]={matrix+genes[0]*stride, matrix+genes[1]*stride,
                         matrix+genes[2]*stride, matrix+genes[3]*stride};
-  ScoreFourPearson(centroid, group, true, columns, weights, scores);
+  if (kgCentered) ScoreFourPearson(centroid, group, true, true, columns, weights, scores);
+  else ScoreFourPearson(centroid, group, true, false, columns, weights, scores);
   return 1;
 #else
   (void)matrix;
