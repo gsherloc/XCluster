@@ -42,7 +42,8 @@ int main(int argc, char *argv[]){
   int	numExperiments=0;
   int	numLines=0;
   float	*dataMatrix;
-  clusterRec cluster;
+  PclFormat format={0};
+  clusterRec cluster={.format=&format};
   float  *eWeights;
   FILE	*istream;
   char **experimentNames;
@@ -61,7 +62,7 @@ int main(int argc, char *argv[]){
   
   istream=OpenInFile(ifile);
   
-  GetDataSize(istream, &numExperiments, &numLines);
+  GetDataSize(istream, &format, &numExperiments, &numLines);
   if (gPartition==2 && x>numLines) Error("More k-means clusters than genes");
   
   cluster.numGenes=numLines; /* put these in experiment to cut down on number of arguments that need passing */
@@ -69,7 +70,7 @@ int main(int argc, char *argv[]){
   DoMemoryAllocation(&eWeights, numExperiments, &experimentNames, &cluster, &dataMatrix, &matrixWidth, x, y);
   
   rewind(istream);	
-  ReadInData(istream, &cluster, numExperiments, eWeights, experimentNames, dataMatrix, matrixWidth);
+  ReadInData(istream, &format, &cluster, numExperiments, eWeights, experimentNames, dataMatrix, matrixWidth);
   fclose (istream);
   
   if(gLogData){
@@ -116,6 +117,7 @@ int main(int argc, char *argv[]){
   free (eWeights);
   FreeExperimentNames(experimentNames, numExperiments);
   FreeCluster(&cluster);
+  FreePclFormat(&format, numExperiments);
   
   printf("Finished\n");
   fflush(stdout);

@@ -77,8 +77,19 @@ typedef struct{
   int numCorrelations;
 } nameRec;
 
+typedef struct {
+  int metadataColumns;
+  int annotationRows;
+  bool hasGeneWeight;
+  bool hasExperimentWeights;
+  char **extraHeaders;
+  char ***annotations;
+} PclFormat;
+
 typedef struct{
   nameRec *genes;
+  char ***geneAnnotations;
+  const PclFormat *format;
   int numGenes;
   char *uid; /* will hold the name of the first column */
   char *name; /* will hold the name of the second column */
@@ -146,17 +157,20 @@ void	MakeFileNames(char *ifile, char **gtrFileName, char **cdtFileName, char **a
 char	*GetFilePrefix(char *ifile);
 
 
-void	GetDataSize(FILE *istream, int *numExperiments, int *numLines);
+void GetDataSize(FILE *istream, PclFormat *format, int *numExperiments, int *numLines);
 void *AllocateArray(size_t count, size_t itemSize, const char *purpose);
 float *AllocateExpressionMatrix(size_t rows, size_t width);
 nameRec *AllocateNameRecords(size_t count);
 void	DoMemoryAllocation(float **eWeights, int numExperiments, char ***experimentNames,
 			   clusterRec *cluster, float **dataMatrix, int *matrixWidth, int x, int y);
 
-float	*ReadInData(FILE *istream, clusterRec *cluster, int numExperiments, float *eWeights, 
-		    char **experimentNames, float *dataMatrix, int matrixWidth);
-void	InitializeArray(nameRec *names);
-void	ReadOneLine(FILE *istream, float *dataMatrix, int numExperiments, int currLine, nameRec *names, int matrixWidth);
+void ReadInData(FILE *istream, PclFormat *format, clusterRec *cluster,
+    int numExperiments, float *eWeights, char **experimentNames, float *dataMatrix, int matrixWidth);
+void InitializeArray(nameRec *names);
+char ***AllocateGeneAnnotations(const PclFormat *format, int numGenes);
+char **CopyGeneAnnotations(const PclFormat *format, char **annotations);
+void FreeGeneAnnotation(const PclFormat *format, char **annotation);
+void FreePclFormat(PclFormat *format, int numExperiments);
 double	StringToReal(char *s);
 FILE	*OpenInFile(char *ifile);
 FILE	*OpenOutFile(char *ofile);
@@ -226,8 +240,10 @@ void 	DeleteOldNodesFromLists(clusterRec *cluster, correlationRec **node, int ge
 void 	PrintCDTFile(clusterRec *cluster, float *dataMatrix, int numExperiments, nodeRec *nodeRecArray, 
 		     char **experimentNames, int *experimentOrder, char *cdtFileName, int matrixWidth, 
 		     int experimentsWereClustered, const float *experimentWeights);
-void PrintExperimentWeights(FILE *outfile, int numExperiments,
-                            const float *weights, const int *order);
+void PrintPclHeaders(FILE *outfile, const char *idHeader, int numExperiments,
+    char **experimentNames, const clusterRec *cluster, const float *weights,
+    const int *order, bool arrayIds);
+void PrintGeneMetadata(FILE *outfile, const clusterRec *cluster, int geneNumber);
 void 	PrintLeaves(nodeRec *tree, int numExperiments, float *dataMatrix, clusterRec *cluster, FILE *outfile, 
 		    int * experimentOrder, int matrixWidth);
 void 	PrintLeaf(int correlation, int numExperiments, float *dataMatrix, clusterRec *cluster, FILE *outfile, 

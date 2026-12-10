@@ -117,6 +117,7 @@ float *FilterData(float *dataMatrix, clusterRec *cluster, int numExperiments, in
   int gene, numGenes, experiment, filteredGene, ORFLength, nameLength, seen;
   int numGoodGenes=0;
   nameRec *filteredNameRecs;
+  char ***filteredAnnotations;
   FILE *filteredFile;
   char *filteredName;
   char *prefix;
@@ -200,6 +201,7 @@ float *FilterData(float *dataMatrix, clusterRec *cluster, int numExperiments, in
   filteredData=AllocateExpressionMatrix(filteredRows, (size_t)numExperiments);
 
   filteredNameRecs=AllocateNameRecords((size_t)numGoodGenes);
+  filteredAnnotations=AllocateGeneAnnotations(cluster->format, numGoodGenes);
 
   prefix=GetFilePrefix(ifile);
 
@@ -241,6 +243,7 @@ float *FilterData(float *dataMatrix, clusterRec *cluster, int numExperiments, in
       }
 
       filteredNameRecs[filteredGene].rowWeight=cluster->genes[gene].rowWeight;
+      if (filteredAnnotations) filteredAnnotations[filteredGene]=cluster->geneAnnotations[gene];
 
       filteredGene++;
 
@@ -249,6 +252,7 @@ float *FilterData(float *dataMatrix, clusterRec *cluster, int numExperiments, in
       /* print out the gene here that is being filtered out, so there is a record */
 
       PrintOneLine(cluster, gene, filteredFile, dataMatrix, numExperiments);
+      if (cluster->geneAnnotations) FreeGeneAnnotation(cluster->format, cluster->geneAnnotations[gene]);
 
     }
 
@@ -260,6 +264,8 @@ float *FilterData(float *dataMatrix, clusterRec *cluster, int numExperiments, in
   free(filteredName);
   FreeGeneRecords(cluster->genes, numGenes);
   cluster->genes=filteredNameRecs;
+  free(cluster->geneAnnotations);
+  cluster->geneAnnotations=filteredAnnotations;
   cluster->numGenes=numGoodGenes;
   free(dataMatrix);
   free(goodData);
@@ -1023,18 +1029,8 @@ void MakeSOMFileNames(char **fileNames, char *ifile, int numNodes, SOM *SOMdesig
 void PrintFirstLine(FILE* outfile, int numExperiments, char** experimentNames,
                     clusterRec* cluster, const float *experimentWeights){
 
-  int i;
-
-  fprintf(outfile, "UID\t%s\t%s\tGWEIGHT", cluster->uid, cluster->name);
-
-  for (i=0; i<numExperiments; i++){
-
-    fprintf(outfile, "\t%s", experimentNames[i]);
-
-  }
-
-  fprintf(outfile, "\n");
-  PrintExperimentWeights(outfile, numExperiments, experimentWeights, NULL);
+  PrintPclHeaders(outfile, "UID", numExperiments, experimentNames, cluster,
+                  experimentWeights, NULL, false);
 
 }
 
@@ -1049,21 +1045,14 @@ void PrintFirstLine(FILE* outfile, int numExperiments, char** experimentNames,
 void PrintOneLine(clusterRec *cluster, int geneNumber, FILE *outfile, float *dataMatrix, int matrixWidth){
 
   int column;
-  const nameRec *gene=&cluster->genes[geneNumber];
-  fprintf(outfile, "GENE0X\t%s\t%s\t%.9g\t",
-      gene->orf ? gene->orf : "", gene->name ? gene->name : "", gene->rowWeight);
-
-  for (column=0; column<matrixWidth; column++){
-
-    if (!IsMissingValue(dataMatrix[geneNumber*matrixWidth+column])){
-      fprintf(outfile, "%.2f\t", dataMatrix[geneNumber*matrixWidth+column]);
-
-    }else{
-      fprintf(outfile, "\t");
-    }
+  fputs("GENE0X", outfile);
+  PrintGeneMetadata(outfile, cluster, geneNumber);
+  for (column=0; column<matrixWidth; ++column){
+    float value=dataMatrix[geneNumber*matrixWidth+column];
+    if (IsMissingValue(value)) fputc('\t', outfile);
+    else fprintf(outfile, "\t%.2f", value);
   }
-
-  fprintf(outfile, "\n");
+  fputc('\n', outfile);
 
 }
 
@@ -1085,6 +1074,7 @@ void AllocateTempMemory(int numInSOM, int numExperiments, float **tempMatrix, in
   tempCluster->numGenes=numInSOM;
   tempCluster->genes=AllocateNameRecords(gShouldClusterExperiments && width>rows ? width : rows);
 
+  tempCluster->geneAnnotations=AllocateGeneAnnotations(tempCluster->format, numInSOM);
 }
 
 /*
@@ -1133,6 +1123,8 @@ void PopulateTempMemory(int file, int numExperiments, int tempMatrixWidth, clust
       }
 
       tempCluster->genes[row].rowWeight=cluster->genes[gene].rowWeight;
+      if (tempCluster->geneAnnotations)
+        tempCluster->geneAnnotations[row]=CopyGeneAnnotations(cluster->format, cluster->geneAnnotations[gene]);
 
       row++;
 
@@ -1154,14 +1146,11 @@ void PopulateTempMemory(int file, int numExperiments, int tempMatrixWidth, clust
 
 void AddHeadersToCluster(clusterRec *tempCluster, clusterRec *cluster){
 
-    tempCluster->uid = malloc((strlen(cluster->uid) + 1) * sizeof(char));
-    if (tempCluster->uid == NULL) Error("Not enough memory for uid.");
-
-    tempCluster->name = malloc((strlen(cluster->name) + 1) * sizeof(char));
-    if (tempCluster->name == NULL) Error("Not enough memory for name.");
-
-    strcpy(tempCluster->uid, cluster->uid);
-    strcpy(tempCluster->name, cluster->name);
+    tempCluster->format=cluster->format;
+    tempCluster->uid=strdup(cluster->uid);
+    tempCluster->name=cluster->name ? strdup(cluster->name) : NULL;
+    if (!tempCluster->uid || (cluster->name && !tempCluster->name))
+      Error("Not enough memory for partition headings");
 
 }
 

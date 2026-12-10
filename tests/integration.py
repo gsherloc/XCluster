@@ -348,6 +348,111 @@ class ClusterIntegration(unittest.TestCase):
                 self.assertEqual(actual_join[:3], expected_join[:3])
                 self.assertAlmostEqual(float(actual_join[-1]), float(expected_join[-1]), delta=0.000002)
 
+    def test_omitted_weights_match_explicit_unit_weights(self):
+        rows = [[1, None, 4], [2, 3, None], [-1, 6, 3], [5, 3, 8]]
+        source = self.write_pcl(rows, path="explicit.pcl")
+        original = self.read_table(source)
+        flags = ["--experiments", "uncentered"]
+        self.run_cluster(source, *flags)
+        for gene_weights, experiment_weights in ((False, False), (True, False), (False, True)):
+            with self.subTest(gene_weights=gene_weights, experiment_weights=experiment_weights):
+                table = [row[:] for row in original]
+                if not experiment_weights:
+                    del table[1]
+                if not gene_weights:
+                    for row in table:
+                        del row[2]
+                path = self.directory / "implicit.pcl"
+                path.write_bytes("\r\n".join("\t".join(row) for row in table).encode())
+                self.run_cluster(path, *flags)
+                for extension in ("cdt", "gtr", "atr"):
+                    self.assertEqual(
+                        path.with_suffix(f".{extension}").read_bytes(),
+                        (self.directory / source).with_suffix(f".{extension}").read_bytes(),
+                    )
+
+    def test_extended_pcl_preserves_annotations_through_reordering(self):
+        rows = [[8, 1, 4], [1, 9, None], [7, 1, 5], [2, 7, 1]]
+        source = self.write_pcl(rows, [0.5, 2, 1], [1, 2, 3, 4], path="plain.pcl")
+        plain = self.read_table(source)
+        gene_annotations = {row[0]: [f"chr{index+1}", "" if index == 2 else f"group {index}"]
+                            for index, row in enumerate(plain[2:])}
+        headings = ["Location", "Group"]
+        annotations = {
+            "Batch": ["", "sequencer", "", "", "B1", "B2", "B3"],
+            "Treatment": ["", "", "", "", "mock", "", "treated"],
+        }
+        table = [plain[0][:2] + headings + plain[0][2:]]
+        table.extend([[label, *fields] for label, fields in annotations.items()])
+        table.append(plain[1][:2] + ["", ""] + plain[1][2:])
+        table.extend([row[:2] + gene_annotations[row[0]] + row[2:] for row in plain[2:]])
+        path = self.directory / "extended.pcl"
+        path.write_text("\n".join("\t".join(row) for row in table), encoding="utf-8")
+        flags = ["--genes", "centered", "--experiments", "uncentered"]
+        self.run_cluster(source, *flags)
+        self.run_cluster(path, *flags)
+        for extension in ("gtr", "atr"):
+            self.assertEqual(path.with_suffix(f".{extension}").read_bytes(),
+                             (self.directory / source).with_suffix(f".{extension}").read_bytes())
+        cdt = self.read_table("extended.cdt")
+        self.assertTrue(all(len(row) == len(cdt[0]) for row in cdt))
+        self.assertEqual(cdt[0][3:6], headings + ["GWEIGHT"])
+        order = [plain[0][3:].index(experiment) for experiment in cdt[0][6:]]
+        self.assertNotEqual(order, list(range(len(order))))
+        for row, (label, fields) in zip(cdt[2:4], annotations.items()):
+            self.assertEqual(row, [label, "", *fields[:4], *[fields[4+i] for i in order]])
+        for row in cdt[5:]:
+            self.assertEqual(row[3:5], gene_annotations[row[1]])
+        stripped = [row[:3] + row[5:] for row in cdt[:2] + cdt[4:]]
+        self.assertEqual(stripped, self.read_table("plain.cdt"))
+
+    def test_annotation_rows_with_implicit_gene_weights(self):
+        path = self.directory / "annotated.pcl"
+        path.write_text(
+            "UID\tName\tE0\tE1\n"
+            "Condition\tmetadata\tcontrol\ttreatment\n"
+            "EWEIGHT\t\t1\t1\n"
+            "G1\tExample\t2\t5",
+            encoding="utf-8",
+        )
+        self.run_cluster(path)
+        self.assertEqual(self.read_table("annotated.cdt"), [
+            ["GID", "UID", "Name", "GWEIGHT", "E0", "E1"],
+            ["Condition", "", "metadata", "", "control", "treatment"],
+            ["EWEIGHT", "", "", "", "1", "1"],
+            ["GENE0X", "G1", "Example", "1", "2.00", "5.00"],
+        ])
+
+    def test_partition_outputs_preserve_annotations(self):
+        records = [
+            ["UID", "Name", "Note", "GWEIGHT", "E0", "E1", "E2"],
+            ["Condition", "", "", "", "A", "B", "C"],
+            ["EWEIGHT", "", "", "", "1", "1", "1"],
+        ]
+        profiles = [[1, 4, 8], [1, 5, 9], [1, 3, 7], [8, 4, 1], [7, 6, 1], [2, 2, 2]]
+        labels = {f"G{index}": f"note {index}" for index in range(len(profiles))}
+        records.extend([[gene, "", note, "1", *map(str, profile)]
+                        for (gene, note), profile in zip(labels.items(), profiles)])
+        path = self.directory / "partitions.pcl"
+        path.write_text("\n".join("\t".join(row) for row in records), encoding="utf-8")
+        for mode, options, expected in (
+            ("km", ["--kmeans", 2], labels),
+            ("som", ["--som"], {gene: label for gene, label in labels.items() if gene != "G5"}),
+        ):
+            with self.subTest(mode=mode):
+                self.run_cluster(path, *options, "--seed", 42, "--output-stem", mode)
+                seen = {}
+                for output in self.directory.glob(f"{mode}_*.cdt"):
+                    header, annotation, weights, *genes = self.read_table(output.name)
+                    self.assertEqual(header[3], "Note")
+                    self.assertEqual(annotation, ["Condition", "", "", "", "", "A", "B", "C"])
+                    self.assertEqual(weights, ["EWEIGHT", "", "", "", "", "1", "1", "1"])
+                    for record in genes:
+                        self.assertEqual(len(record), len(header))
+                        self.assertNotIn(record[1], seen)
+                        seen[record[1]] = record[3]
+                self.assertEqual(seen, expected)
+
     def test_line_endings_missing_values_and_log_transform(self):
         rows = [[1, None, 4], [None, 8, None]]
         expected = [
@@ -521,7 +626,9 @@ class ClusterIntegration(unittest.TestCase):
                           header + weights + b"G" * 1024 + b"\t\t1\t2\t3\n",
                           header + b"EWEIGHT\t\t\t1\nG\t\t1\t2\t3\n",
                           header + b"EWEIGHT\t\t\t-1\t1\nG\t\t1\t2\t3\n",
-                          header + weights + b"G\t\t-1\t2\t3\n"):
+                          header + weights + b"G\t\t-1\t2\t3\n",
+                          header + weights + weights + b"G\t\t1\t2\t3\n",
+                          b"ID\tName\tGWEIGHT\tGWEIGHT\tE0\nG\t\t1\t1\t2\n"):
             with self.subTest(malformed=malformed[:60]):
                 (self.directory / path).write_bytes(malformed)
                 self.run_cluster("-f", path, success=False)

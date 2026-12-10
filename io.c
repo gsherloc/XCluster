@@ -195,42 +195,84 @@ void CloseOutputFile(FILE *stream, const char *path){
     Error("Could not write complete output file: %s", path);
 }
 
-/* Function: GetDataSize
- * Usage:GetDataSize(istream, &numExperiments, &numLines)
- * --------------------------------------------------
- * This functions parses the data file, to determine the number
- * of genes and experiments represented therein.  Because the
- * variables are passed in by address then there is no return argument.
- */
-
 static void SkipOptionalLF(FILE *stream){
   int next=fgetc(stream);
   if (next!='\n' && next!=EOF) ungetc(next, stream);
 }
 
-void GetDataSize(FILE *istream, int *numExperiments, int *numLines){
-  int byte, tabs=0, rows=0, hasBytes=0;
-  while ((byte=fgetc(istream))!=EOF && byte!='\r' && byte!='\n'){
+typedef struct {
+  char *text;
+  size_t capacity;
+} PclLine;
+
+static bool ReadPclLine(FILE *stream, PclLine *line){
+  size_t length=0, fieldLength=0;
+  int byte;
+  while ((byte=fgetc(stream))!=EOF && byte!='\r' && byte!='\n'){
     if (!byte) Error("NUL byte in PCL input");
-    if (byte=='\t' && ++tabs>INT_MAX/2) Error("Too many columns");
-  }
-  if (byte==EOF || tabs<3) Error("Expected a PCL header with experiment columns");
-  if (byte=='\r') SkipOptionalLF(istream);
-  while ((byte=fgetc(istream))!=EOF){
-    if (!byte) Error("NUL byte in PCL input");
-    if (byte=='\r' || byte=='\n'){
-      if (++rows>=INT_MAX/2) Error("Too many rows");
-      hasBytes=0;
-      if (byte=='\r') SkipOptionalLF(istream);
-    }else{
-      hasBytes=1;
+    if (byte=='\t') fieldLength=0;
+    else if (++fieldLength>=1024) Error("PCL field exceeds 1023 bytes");
+    if (length+1>=line->capacity){
+      size_t capacity=4096;
+      if (line->capacity && !SizeMultiply(line->capacity, 2, &capacity))
+        Error("PCL line is too large");
+      char *text=realloc(line->text, capacity);
+      if (!text) Error("Not enough memory for PCL line");
+      line->text=text;
+      line->capacity=capacity;
     }
+    line->text[length++]=(char)byte;
   }
-  if (ferror(istream)) Error("Error reading PCL input");
-  rows+=hasBytes;
-  if (rows<2) Error("Expected an EWEIGHT row and at least one gene");
-  *numExperiments=tabs-2;
-  *numLines=rows-1;
+  if (ferror(stream)) Error("Error reading PCL input");
+  if (byte==EOF && !length) return false;
+  if (byte=='\r') SkipOptionalLF(stream);
+  if (!line->text){
+    line->capacity=4096;
+    line->text=AllocateArray(line->capacity, 1, "PCL line");
+  }
+  line->text[length]='\0';
+  return true;
+}
+
+static char *NextPclField(char **remaining){
+  char *field=*remaining;
+  if (!field) return NULL;
+  char *tab=strchr(field, '\t');
+  if (tab) *tab='\0';
+  *remaining=tab ? tab+1 : NULL;
+  return field;
+}
+
+void GetDataSize(FILE *istream, PclFormat *format, int *numExperiments, int *numLines){
+  PclLine line={0};
+  if (!ReadPclLine(istream, &line)) Error("Expected a PCL header");
+  int columns=0, weightColumn=-1, rows=0;
+  char *remaining=line.text;
+  char *field;
+  while ((field=NextPclField(&remaining))){
+    if (strcmp(field, "GWEIGHT")==0){
+      if (weightColumn>=0) Error("Duplicate GWEIGHT column");
+      weightColumn=columns;
+    }
+    if (++columns>=INT_MAX/2) Error("Too many PCL columns");
+  }
+  format->hasGeneWeight=weightColumn>=0;
+  format->metadataColumns=format->hasGeneWeight ? weightColumn : 2;
+  *numExperiments=columns-format->metadataColumns-format->hasGeneWeight;
+  if (format->metadataColumns<1 || *numExperiments<1)
+    Error("Expected a PCL header with a gene identifier and at least one experiment");
+
+  while (ReadPclLine(istream, &line)){
+    if (strncmp(line.text, "EWEIGHT", 7)==0 && (line.text[7]=='\t' || line.text[7]=='\0')){
+      if (format->hasExperimentWeights) Error("Duplicate EWEIGHT row");
+      format->hasExperimentWeights=true;
+      format->annotationRows=rows;
+    }
+    if (++rows>=INT_MAX/2) Error("Too many PCL rows");
+  }
+  free(line.text);
+  *numLines=rows-format->annotationRows-format->hasExperimentWeights;
+  if (*numLines<1) Error("Expected at least one gene");
 }
 
 /*
@@ -285,137 +327,144 @@ void DoMemoryAllocation(float **eWeights, int numExperiments, char ***experiment
   *eWeights=AllocateArray((size_t)numExperiments, sizeof **eWeights, "experiment weights");
   *experimentNames=AllocateArray((size_t)numExperiments, sizeof **experimentNames, "experiment names");
   cluster->genes=AllocateNameRecords(nameCount);
+  cluster->geneAnnotations=AllocateGeneAnnotations(cluster->format, cluster->numGenes);
 
 }
 
-/*
- * Function: ReadInData
- * Usage: ReadInData(istream, &cluster, numExperiments, eWeights, numLines, &experimentNames, dataMatrix, matrixWidth)
- * -------------------------------------------------------------
- * This functions parses the data file, to retrieve the log transformed data.
- * it also retrieves the eWeights, that form the second line of the file.
- */
+static char *RequirePclField(char **remaining, int row){
+  char *field=NextPclField(remaining);
+  if (!field) Error("Too few fields on PCL line %d", row);
+  return field;
+}
 
-float *ReadInData(FILE *istream, clusterRec *cluster, int numExperiments, float *eWeights, char **experimentNames, float *dataMatrix, int matrixWidth){
-  char buffer[1024];
-  int nextbyte;
-  int currCol=0;
-  int letter=0;
-  int dataCol=0;
-  int currLine=0;
+static char *StartPclRow(FILE *stream, PclLine *line, int row){
+  if (!ReadPclLine(stream, line)) Error("Missing PCL line %d", row);
+  return line->text;
+}
 
+static void FinishPclRow(const char *remaining, int row){
+  if (remaining) Error("Too many fields on PCL line %d", row);
+}
+
+static char *CopyPclField(const char *field){
+  char *copy=strdup(field);
+  if (!copy) Error("Not enough memory for PCL text");
+  return copy;
+}
+
+static char *ReadPclHeading(char **remaining){
+  char *field=RequirePclField(remaining, 1);
+  if (!*field) Error("Empty column heading in PCL header");
+  return CopyPclField(field);
+}
+
+static float ReadPclWeight(char *field, const char *axis){
+  double weight=StringToReal(field);
+  if (weight<0) Error("%s weights must be nonnegative", axis);
+  return (float)weight;
+}
+
+void ReadInData(FILE *istream, PclFormat *format, clusterRec *cluster, int numExperiments,
+    float *eWeights, char **experimentNames, float *dataMatrix, int matrixWidth){
+  PclLine line={0};
+  int row=1, metadata=format->metadataColumns, extras=metadata>2 ? metadata-2 : 0;
+  int inputColumns=metadata+format->hasGeneWeight+numExperiments;
   printf("Reading Data...\n");
-
   fflush(stdout);
 
-  /* parse the first line for the experiment names
-   * should really consolidate code for parsing first and second lines
-   * by switching again, dependent on the lineNumber, 1 or 2
-   */
+  char *remaining=StartPclRow(istream, &line, row);
+  cluster->uid=ReadPclHeading(&remaining);
+  if (metadata>1) cluster->name=ReadPclHeading(&remaining);
+  if (extras) format->extraHeaders=AllocateArray(extras, sizeof *format->extraHeaders, "annotation headings");
+  for (int column=0; column<extras; ++column)
+    format->extraHeaders[column]=ReadPclHeading(&remaining);
+  if (format->hasGeneWeight) RequirePclField(&remaining, row);
+  for (int column=0; column<numExperiments; ++column)
+    experimentNames[column]=ReadPclHeading(&remaining);
+  FinishPclRow(remaining, row);
 
-  while ((nextbyte=fgetc(istream))!=EOF){
-    if (nextbyte=='\t'){
-      buffer[letter]='\0';
-      switch (++currCol){ /* depends what column we're looking at as to what we'll do */
-      case 1: /* let's remember what the column heading is */
-	if (letter !=0){
-	  cluster->uid = malloc((letter+1)*sizeof(char));
-	}else{
-	  Error("Your file does not have a column heading for the first column");
-	}
-	if (cluster->uid == NULL) Error("Not enough memory for UID string.");
-	strcpy (cluster->uid, buffer);
-	letter=0;
-	break;
-
-      case 2: /* let's remember what the column heading is */
-	if (letter !=0){
-	  cluster->name = malloc((letter+1)*sizeof(char));
-	}else{
-	  Error("Your file does not have a column heading for the second column");
-	}
-	if (cluster->name == NULL) Error("Not enough memory for name string.");
-	strcpy (cluster->name, buffer);
-	letter=0;
-	break;
-      case 3: /* check they have a GWEIGHT column */
-	if (strcmp(buffer, "GWEIGHT")) Error("The third column is not headed with GWEIGHT.");
-	letter=0;
-	break;
-      default: /* other columns must be data columns */
-	if (letter!=0){
-	  experimentNames[dataCol]=malloc((letter+1)*sizeof(char));
-	}else{
-	  Error("An experiment is unnamed at data column %d\n", dataCol+1);
-	}
-	if (experimentNames[dataCol]==NULL) Error("Not enough memory for experiment name %d", dataCol+1);
-	strcpy(experimentNames[dataCol], buffer);
-	letter=0;
-	dataCol++;
-	break;
-      } /* end switch */
-    }else if (nextbyte=='\r' || nextbyte=='\n'){
-      buffer[letter]='\0';
-      if (letter!=0){
-	experimentNames[dataCol]=malloc((letter+1)*sizeof(char));
-      }else{
-	Error("An experiment is unnamed at data column %d\n", dataCol+1);
-      }
-      if (experimentNames[dataCol]==NULL) Error("Not enough memory for experiment name %d", dataCol+1);
-      strcpy(experimentNames[dataCol], buffer);
-      if (nextbyte=='\r') SkipOptionalLF(istream);
-      break;
-    }else{
-      if (letter>=1023) Error("An experiment name longer than 1024 bytes exists in the file on the first line.");
-      buffer[letter++]=nextbyte;
+  if (format->annotationRows)
+    format->annotations=AllocateArray(format->annotationRows, sizeof *format->annotations, "annotation rows");
+  for (int annotation=0; annotation<format->annotationRows; ++annotation){
+    remaining=StartPclRow(istream, &line, ++row);
+    char **fields=AllocateArray(inputColumns, sizeof *fields, "experiment annotation");
+    for (int column=0; column<inputColumns; ++column){
+      const char *field=RequirePclField(&remaining, row);
+      if (!column && !*field) Error("Missing annotation heading on PCL line %d", row);
+      fields[column]=CopyPclField(field);
     }
+    FinishPclRow(remaining, row);
+    format->annotations[annotation]=fields;
   }
 
-  letter=0;
-  dataCol=0;
-  currCol=0;
+  if (format->hasExperimentWeights){
+    remaining=StartPclRow(istream, &line, ++row);
+    for (int column=0; column<inputColumns-numExperiments; ++column)
+      RequirePclField(&remaining, row);
+    for (int column=0; column<numExperiments; ++column)
+      eWeights[column]=ReadPclWeight(RequirePclField(&remaining, row), "Experiment");
+    FinishPclRow(remaining, row);
+  }else{
+    for (int column=0; column<numExperiments; ++column) eWeights[column]=1;
+  }
 
-  /* Now read in the eWeights line */
-  while ((nextbyte=fgetc(istream))!=EOF){
-    if (nextbyte=='\t'){
-      buffer[letter]='\0';
-      switch (++currCol){
-      case 1:
-	if (strcmp(buffer, "EWEIGHT")) Error("The second line does not begin with EWEIGHT.");
-	letter=0;
-	break;
-      case 2:
-      case 3:
-	letter=0;
-	break;
-      default: /* other columns must be data columns */
-	if (dataCol>=numExperiments) Error("Too many experiment weights");
-	eWeights[dataCol]=StringToReal(buffer);
-	if (eWeights[dataCol]<0) Error("Experiment weights must be nonnegative");
-	letter=0;
-	dataCol++;
-	break;
-      } /* end switch */
-    }else if (nextbyte=='\r' || nextbyte=='\n'){
-        buffer[letter]='\0';
-      if (dataCol!=numExperiments-1) Error("Incorrect number of experiment weights");
-      eWeights[dataCol]=StringToReal(buffer);
-      if (eWeights[dataCol]<0) Error("Experiment weights must be nonnegative");
-      if (nextbyte=='\r') SkipOptionalLF(istream);
-        break;
-    }else{
-      if (letter>=1023) Error("A token longer than 1024 bytes exists in the file on the second line.");
-      buffer[letter++]=nextbyte;
+  for (int index=0; index<cluster->numGenes; ++index){
+    remaining=StartPclRow(istream, &line, ++row);
+    nameRec *gene=&cluster->genes[index];
+    const char *id=RequirePclField(&remaining, row);
+    if (!*id) Error("Missing gene identifier on PCL line %d", row);
+    gene->orf=CopyPclField(id);
+    if (metadata>1){
+      const char *name=RequirePclField(&remaining, row);
+      if (*name) gene->name=CopyPclField(name);
     }
+    if (extras){
+      char **fields=AllocateArray(extras, sizeof *fields, "gene annotation");
+      for (int column=0; column<extras; ++column)
+        fields[column]=CopyPclField(RequirePclField(&remaining, row));
+      cluster->geneAnnotations[index]=fields;
+    }
+    gene->rowWeight=format->hasGeneWeight ? ReadPclWeight(RequirePclField(&remaining, row), "Gene") : 1;
+    float *values=dataMatrix+index*matrixWidth;
+    for (int column=0; column<numExperiments; ++column){
+      char *field=RequirePclField(&remaining, row);
+      values[column]=*field ? (float)StringToReal(field) : MissingValue();
+    }
+    FinishPclRow(remaining, row);
   }
-
-  for (currLine=0; currLine<cluster->numGenes; currLine++){
-    ReadOneLine(istream, dataMatrix, numExperiments, currLine, &(cluster->genes[currLine]), matrixWidth);
-  }
-
+  free(line.text);
   printf("Done reading data...\n");
   fflush(stdout);
-  return (dataMatrix);
+}
+
+char ***AllocateGeneAnnotations(const PclFormat *format, int numGenes){
+  if (format->metadataColumns<=2) return NULL;
+  return AllocateArray(numGenes, sizeof(char **), "gene annotation rows");
+}
+
+char **CopyGeneAnnotations(const PclFormat *format, char **annotations){
+  int count=format->metadataColumns-2;
+  char **copy=AllocateArray(count, sizeof *copy, "gene annotation");
+  for (int column=0; column<count; ++column)
+    copy[column]=CopyPclField(annotations[column]);
+  return copy;
+}
+
+static void FreePclFields(char **fields, int count){
+  for (int index=0; index<count; ++index) free(fields[index]);
+  free(fields);
+}
+
+void FreeGeneAnnotation(const PclFormat *format, char **annotation){
+  FreePclFields(annotation, format->metadataColumns-2);
+}
+
+void FreePclFormat(PclFormat *format, int numExperiments){
+  int inputColumns=format->metadataColumns+format->hasGeneWeight+numExperiments;
+  if (format->extraHeaders) FreePclFields(format->extraHeaders, format->metadataColumns-2);
+  for (int index=0; index<format->annotationRows; ++index)
+    FreePclFields(format->annotations[index], inputColumns);
+  free(format->annotations);
 }
 
 /*
@@ -434,103 +483,6 @@ void InitializeArray(nameRec *names){
   names->last=NULL;
   names->first=NULL;
 }
-
-/* Function: ReadOneLine
- * Usage: ReadOneLine(istream, dataMatrix, &numDataPoints, numExperiments, currLine, &(names[currLine]))
- * ---------------------------------------------------
- * This function is called from ReadInData, and will parse one
- * line of data, depositing the data into dataMatrix, the space for
- * which was allocated in the ReadInData function.
- */
-
-void ReadOneLine(FILE *istream, float *dataMatrix, int numExperiments, int currLine, nameRec *names, int matrixWidth){
-  char buffer[1024];
-  int currCol=0;
-  int dataCol=0;
-  int tabCount=0; /* if two tabs next to each other, then a null value exists */
-  int nextbyte;
-  int letter=0;
-
-  /* initialize gene records */
-
-  for (;;){
-    nextbyte=fgetc(istream);
-    switch (nextbyte){
-    case '\t':
-      tabCount++;
-      if (dataCol>=numExperiments) Error("There are more columns of data than expected on data line %d.  Only %d columns were expected.\n", currLine+1, numExperiments);
-      if (tabCount==2){ /* a null data point exists, or there's a missing name */
-	if (currCol>2){
-	  dataMatrix[currLine*matrixWidth+dataCol]=MissingValue();
-	  currCol++;
-	  dataCol++;
-	  tabCount=1;
-	  letter=0;
-	  break;
-	}else{
-	  tabCount=0;
-	}
-      }
-      buffer[letter]='\0';
-      switch (currCol++){
-      case 0: /* First column is the ORF name */
-	if (letter>0){
-	  names->orf=malloc((letter+1)*sizeof(char));
-	  if (names->orf==NULL) Error("Not Enough Memory Available for orfs\n");
-	  strcpy(names->orf, buffer);
-	}else{
-	  Error("Missing gene identifier on data line %d", currLine+1);
-	}
-	letter=0;
-	break;
-      case 1: /* Second column is the SGD name */
-	if (letter>0){
-	  names->name=malloc((letter+1)*sizeof(char));
-	  if (names->name==NULL) Error("Not Enough Memory Available for names\n");
-	  strcpy(names->name, buffer);
-	}else{
-	  /*printf("Missing Name\n");*/
-	}
-	letter=0;
-			break;
-      case 2: /* Third column is the row weight */
-	names->rowWeight=(float)(StringToReal(buffer));
-	if (names->rowWeight<0) Error("Gene weights must be nonnegative");
-	letter=0;
-	break;
-      default: /* other columns must be data columns */
-	dataMatrix[currLine*matrixWidth+dataCol]=(float)(StringToReal(buffer));
-	letter=0;
-	dataCol++;
-	break;
-      }
-      break;
-    case EOF:
-    case '\r':
-    case '\n':
-      if (currCol<3) Error("Missing required gene columns on data line %d", currLine+1);
-      if (nextbyte=='\r') SkipOptionalLF(istream);
-      tabCount++;
-      if (dataCol>=numExperiments) Error("There are more columns of data than expected on data line %d.  Only %d columns were expected, but %d were found.\n", currLine+1, numExperiments, dataCol+1);
-      if(dataCol<numExperiments-1)Error("There are less columns of data than expected on data line %d.  %d columns were expected, but only %d were found.\n", currLine+1, numExperiments, dataCol+1);
-      if (tabCount==2){ /* a null data point exists */
-	dataMatrix[currLine*matrixWidth+dataCol]=MissingValue();
-      }else{
-	buffer[letter]='\0';
-	dataMatrix[currLine*matrixWidth+dataCol]=(float)(StringToReal(buffer));
-      }
-      return;
-      break;
-    default:
-      if (letter>=1023) Error("A token longer than 1024 bytes exists in the file on line %d", currLine);
-      buffer[letter++]=nextbyte;
-      tabCount=0;
-      break;
-    }
-  }
-
-}
-
 
 /*
  * Function: StringToReal
@@ -577,6 +529,11 @@ void FreeGeneRecords(nameRec *genes, int count){
 
 void FreeCluster(clusterRec *cluster){
   FreeGeneRecords(cluster->genes, cluster->numGenes);
+  if (cluster->geneAnnotations){
+    for (int index=0; index<cluster->numGenes; ++index)
+      FreeGeneAnnotation(cluster->format, cluster->geneAnnotations[index]);
+    free(cluster->geneAnnotations);
+  }
   free (cluster->uid);
   free (cluster->name);
 }
@@ -604,31 +561,8 @@ void PrintCDTFile(clusterRec *cluster, float *dataMatrix, int numExperiments, no
 
   outfile=OpenOutFile(cdtFileName);
 
-  fprintf(outfile, "GID\t%s\t%s\tGWEIGHT", cluster->uid, cluster->name);
-
-  for (i=0; i<numExperiments; i++){
-
-    fprintf(outfile, "\t%s", experimentNames[experimentOrder[i]]);
-
-  }
-
-  fprintf(outfile, "\n");
-
-  if (experimentsWereClustered){
-
-    fprintf(outfile, "AID\t\t\t");
-
-    for (i=0; i<numExperiments; i++){
-
-      fprintf(outfile, "\tARRY%dX", experimentOrder[i]);
-
-    }
-
-    fprintf(outfile, "\n");
-
-  }
-
-  PrintExperimentWeights(outfile, numExperiments, experimentWeights, experimentOrder);
+  PrintPclHeaders(outfile, "GID", numExperiments, experimentNames, cluster,
+                  experimentWeights, experimentOrder, experimentsWereClustered);
 
   if (gShouldClusterGenes){
 
@@ -653,15 +587,64 @@ void PrintCDTFile(clusterRec *cluster, float *dataMatrix, int numExperiments, no
 
 }
 
-void PrintExperimentWeights(FILE *outfile, int numExperiments,
-                            const float *weights, const int *order){
+static void PrintMetadataPadding(FILE *outfile, int metadataColumns){
+  for (int column=0; column<=metadataColumns; ++column) fputc('\t', outfile);
+}
+
+void PrintPclHeaders(FILE *outfile, const char *idHeader, int numExperiments,
+    char **experimentNames, const clusterRec *cluster, const float *weights,
+    const int *order, bool arrayIds){
+  const PclFormat *format=cluster->format;
+  int metadata=format->metadataColumns;
+  int inputDataColumn=metadata+format->hasGeneWeight;
+
+  fprintf(outfile, "%s\t%s", idHeader, cluster->uid);
+  if (metadata>1) fprintf(outfile, "\t%s", cluster->name);
+  for (int column=2; column<metadata; ++column)
+    fprintf(outfile, "\t%s", format->extraHeaders[column-2]);
+  fputs("\tGWEIGHT", outfile);
+  for (int column=0; column<numExperiments; ++column)
+    fprintf(outfile, "\t%s", experimentNames[order ? order[column] : column]);
+  fputc('\n', outfile);
+
+  if (arrayIds){
+    fputs("AID", outfile);
+    PrintMetadataPadding(outfile, metadata);
+    for (int column=0; column<numExperiments; ++column)
+      fprintf(outfile, "\tARRY%dX", order[column]);
+    fputc('\n', outfile);
+  }
+
+  for (int row=0; row<format->annotationRows; ++row){
+    char **fields=format->annotations[row];
+    fprintf(outfile, "%s\t", fields[0]);
+    for (int column=1; column<inputDataColumn; ++column)
+      fprintf(outfile, "\t%s", fields[column]);
+    if (!format->hasGeneWeight) fputc('\t', outfile);
+    for (int column=0; column<numExperiments; ++column)
+      fprintf(outfile, "\t%s", fields[inputDataColumn+(order ? order[column] : column)]);
+    fputc('\n', outfile);
+  }
+
   int column=0;
   while (column<numExperiments && weights[column]==1) ++column;
-  if (column==numExperiments) return;
-  fputs("EWEIGHT\t\t\t", outfile);
-  for (column=0; column<numExperiments; ++column)
-    fprintf(outfile, "\t%.9g", weights[order ? order[column] : column]);
-  fputc('\n', outfile);
+  if (column<numExperiments || format->annotationRows){
+    fputs("EWEIGHT", outfile);
+    PrintMetadataPadding(outfile, metadata);
+    for (column=0; column<numExperiments; ++column)
+      fprintf(outfile, "\t%.9g", weights[order ? order[column] : column]);
+    fputc('\n', outfile);
+  }
+}
+
+void PrintGeneMetadata(FILE *outfile, const clusterRec *cluster, int geneNumber){
+  const nameRec *gene=&cluster->genes[geneNumber];
+  int metadata=cluster->format->metadataColumns;
+  fprintf(outfile, "\t%s", gene->orf ? gene->orf : "");
+  if (metadata>1) fprintf(outfile, "\t%s", gene->name ? gene->name : "");
+  for (int column=2; column<metadata; ++column)
+    fprintf(outfile, "\t%s", cluster->geneAnnotations[geneNumber][column-2]);
+  fprintf(outfile, "\t%.9g", gene->rowWeight);
 }
 
 /*
@@ -696,10 +679,8 @@ void PrintLeaves(nodeRec *tree, int numExperiments, float *dataMatrix, clusterRe
 void PrintLeaf(int geneNumber, int numExperiments, float *dataMatrix, clusterRec *cluster, FILE *outfile, int *experimentOrder, int matrixWidth){
 
   int column;
-  const nameRec *gene=&cluster->genes[geneNumber];
-  fprintf(outfile, "GENE%dX\t%s\t%s\t%.9g", geneNumber,
-      gene->orf ? gene->orf : "", gene->name ? gene->name : "", gene->rowWeight);
-
+  fprintf(outfile, "GENE%dX", geneNumber);
+  PrintGeneMetadata(outfile, cluster, geneNumber);
 
   for (column=0; column<numExperiments; column++){
 

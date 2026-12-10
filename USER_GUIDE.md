@@ -20,20 +20,36 @@ The input may be a relative or absolute path. Quote paths containing spaces. Use
 
 ## Prepare a PCL input file
 
-Save a plain-text, tab-delimited table with two header rows. In a spreadsheet, export as tab-delimited text and keep the blank cells.
+Save a plain-text, tab-delimited table. In a spreadsheet, export as tab-delimited text and keep the blank cells. The simplest layout has one header row and two metadata columns before the measurements.
 
 ```text
-UID	NAME	GWEIGHT	control	stress_15m	stress_30m
-EWEIGHT			1	1	1
-gene_a	Example A	1	1.0	2.3	3.1
-gene_b		1	1.2		2.6
-gene_c	Example C	1	0.8	1.1	0.5
+UID	NAME	control	stress_15m	stress_30m
+gene_a	Example A	1.0	2.3	3.1
+gene_b		1.2		2.6
+gene_c	Example C	0.8	1.1	0.5
 ```
 
-- The first two headers can be any nonempty names. Each gene row needs an identifier in the first column. Its description in the second column can be empty.
-- Spell the third header `GWEIGHT` and give every experiment column a name. The second row begins with `EWEIGHT` and has two empty metadata cells before the first experiment weight. Give every gene and experiment a finite, nonnegative weight. Use `1` for equal weights.
-- Leave a measurement cell empty when the value is missing. Keep its tab delimiters, including the final tab if the last measurement is missing. Zero and `99999` are ordinary numeric measurements.
-- Use `--log2` for positive values such as untransformed ratios when you want to work in log space. XCluster skips blanks and stops if a present value is zero or negative. Leave the option off for data already on a log scale. CDT files contain the transformed values when `--log2` is used.
+Give each gene an identifier and each experiment a heading. The gene description may be empty. Leave missing measurements blank and keep their tab delimiters, including the final tab if the last measurement is missing. Zero and `99999` are ordinary numeric measurements.
+
+### Add weights and annotations
+
+`GWEIGHT` marks the end of the gene metadata columns. Put the experiment columns after it. Include at least one metadata column for the gene ID. You can add further columns before `GWEIGHT`, such as a description, chromosome, or functional category. Without `GWEIGHT`, XCluster uses the first two columns as metadata and gives every gene weight `1`.
+
+`EWEIGHT` marks the end of the experiment annotation rows. Put its label in the first column and align each weight beneath its experiment. Any rows between the header and `EWEIGHT` are experiment annotations, with their labels in the first column. Without `EWEIGHT`, gene records start immediately after the header and every experiment gets weight `1`. You can omit either weight marker independently. Explicit weights must be finite and nonnegative.
+
+```text
+UID	NAME	Chromosome	GWEIGHT	control	stress_15m	stress_30m
+Batch				A	A	B
+Condition				mock	stress	stress
+EWEIGHT				1	0.5	1
+gene_a	Example A	chrI	1	1.0	2.3	3.1
+gene_b		chrII	1	1.2		2.6
+gene_c	Example C	chrIII	1	0.8	1.1	0.5
+```
+
+CDT output keeps the annotation headings and values. Gene annotations follow their genes when rows are reordered, and experiment annotations follow their experiments when columns are reordered.
+
+Use `--log2` for positive values such as untransformed ratios when you want to work in log space. XCluster skips blanks and stops if a present value is zero or negative. Leave the option off for data already on a log scale. CDT files contain the transformed values when `--log2` is used.
 
 ## Choose how to cluster
 
@@ -75,7 +91,7 @@ Use one partitioning method per run. Both methods assign genes to groups and wri
 
 | File | Contents |
 | --- | --- |
-| `.cdt` | Tab-delimited expression table in display order. It includes effective gene weights and an `EWEIGHT` row when any experiment weight differs from one. Hierarchical outputs use `GENE…X` row IDs and, when experiments are clustered, an `AID` row with `ARRY…X` IDs. |
+| `.cdt` | Tab-delimited expression table in display order. It includes effective gene weights and an `EWEIGHT` row when any experiment weight differs from one or experiment annotations are present. Hierarchical outputs use `GENE…X` row IDs and, when experiments are clustered, an `AID` row with `ARRY…X` IDs. |
 | `.gtr` | Gene tree for a clustered gene axis. |
 | `.atr` | Experiment tree for a clustered experiment axis. |
 

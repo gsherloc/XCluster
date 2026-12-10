@@ -29,7 +29,7 @@ SIMD defaults to `--simd auto`. ARM64 builds with NEON use it automatically for 
 
 XCluster follows the [Cluster 3.0 manual’s weighting and centroid rules](https://sources.debian.org/data/non-free/c/cluster3/1.57-1/doc/cluster3.pdf#page=19). `EWEIGHT` weights observations when comparing genes and `GWEIGHT` weights observations when comparing experiments. A centroid averages the present values from its members at each position. The observation weights are applied when comparing that centroid with another profile.
 
-CDT output preserves the gene weights actually used and includes an EWEIGHT row in the displayed column order when any experiment weight differs from one. All-unit experiment weights remain implicit for compatibility with the historical CDT layout.
+A PCL file may omit either weight marker to use unit weights for that axis. Add gene metadata columns before `GWEIGHT` and experiment annotation rows before `EWEIGHT`. The CDT preserves these annotations and their headings in display order. It includes the effective gene weights and writes an `EWEIGHT` row when any experiment weight differs from one or experiment annotations are present.
 
 Euclidean mode uses the weighted mean squared difference over shared measurements and writes `1 - distance` as the tree similarity. This changes scores and can change joins compared with the legacy inverse-distance calculation. The Pearson path retains XCluster’s original fallback scores for undefined correlations.
 
