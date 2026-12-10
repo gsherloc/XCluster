@@ -91,11 +91,11 @@ Use one partitioning method per run. Both methods assign genes to groups and wri
 
 | File | Contents |
 | --- | --- |
-| `.cdt` | Tab-delimited expression table in display order. It includes effective gene weights and an `EWEIGHT` row when any experiment weight differs from one or experiment annotations are present. Hierarchical outputs use `GENE…X` row IDs and, when experiments are clustered, an `AID` row with `ARRY…X` IDs. |
+| `.cdt` | Generalized CDT File containing the tab-delimited expression table in display order. It includes effective gene weights and an `EWEIGHT` row when any experiment weight differs from one or experiment annotations are present. Hierarchical outputs use `GENE…X` row IDs and, when experiments are clustered, an `AID` row with `ARRY…X` IDs. |
 | `.gtr` | Gene tree for a clustered gene axis. |
 | `.atr` | Experiment tree for a clustered experiment axis. |
 
-Each tree line lists the new node, its two children, and their similarity at the join. Children can be leaf IDs from the CDT or IDs of earlier tree nodes. Correlation mode writes the correlation. Euclidean mode writes `1 - distance`. Keep the CDT and its companion tree files together and open the CDT in a compatible viewer such as Java TreeView.
+Each tree line lists the new node, its two children, and their similarity at the join. Children can be leaf IDs from the CDT or IDs of earlier tree nodes. Correlation mode writes the correlation. Euclidean mode writes `1 - distance`. Keep the CDT and its companion tree files together and open the CDT in Java TreeView. [Java TreeView file formats](https://jtreeview.sourceforge.net/docs/JTVUserManual/single.html#ch2_file)
 
 ## Use multiple threads
 

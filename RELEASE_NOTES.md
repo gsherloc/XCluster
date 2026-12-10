@@ -1,5 +1,23 @@
 # XCluster release notes
 
+## 2.7
+
+### Flexible PCL input and annotated output
+
+- Omit `GWEIGHT`, `EWEIGHT`, or both. Omitted weights default to 1. Without `GWEIGHT`, the first two columns are gene metadata. Without `EWEIGHT`, gene records begin immediately after the header.
+- Add gene annotation columns before `GWEIGHT` and experiment annotation rows before `EWEIGHT`. XCluster preserves their headings and values in the Generalized CDT File (`.cdt`), keeping annotations aligned as genes and experiments are reordered. K-means and SOM partition outputs also preserve the annotations. [Java TreeView file formats](https://jtreeview.sourceforge.net/docs/JTVUserManual/single.html#ch2_file)
+- Standard and simplified PCL inputs produced byte-identical CDT, GTR, and ATR files against the pre-change build on the Gasch dataset. The [user guide](USER_GUIDE.md) includes examples of both input layouts.
+
+### Faster uncentered Pearson scoring on ARM64
+
+The NEON scorer skips two accumulators used only by centered correlation. On the Gasch yeast stress-response dataset (6,139 genes × 174 experiments), the initial sweep took **9–12% less time** than in XCluster 2.6. Every benchmark run produced byte-identical CDT and GTR files. Times are medians of five measured runs on Apple Silicon with Apple Clang at `-O3`. [Dataset source](https://gen-files.princeton.edu/sgdlite/yeast_datasets/#expression)
+
+| Threads | Initial sweep, 2.6 → optimized | Total runtime, 2.6 → optimized |
+| ---: | ---: | ---: |
+| 4 | 344 → 302 ms | 2.305 → 2.215 s |
+| 8 | 210 → 190 ms | 2.199 → 2.159 s |
+| 12 | 165 → 149 ms | 2.218 → 2.184 s |
+
 ## 2.6
 
 This release modernizes XCluster for macOS and Linux while retaining its tab-delimited PCL input, hierarchical clustering, k-means, self-organizing maps, and TreeView output formats. The XCluster source and its build and test scripts are now available under the [MIT License](LICENSE).
